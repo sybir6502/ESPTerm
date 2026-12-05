@@ -20,6 +20,7 @@ impl Ps2Input {
         })
     }
 
+    #[allow(dead_code)] // użyje jej menu konfiguracyjne (etap 2)
     pub fn set_layout(&mut self, layout: Layout) {
         self.keyboard.set_layout(layout);
     }
