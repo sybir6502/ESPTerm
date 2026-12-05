@@ -11,6 +11,8 @@ pub trait Display {
 /// Monitor VGA: przerwanie rysuje obraz z bufora znaków, tu tylko go aktualizujemy.
 pub struct VgaDisplay {
     screen: &'static vga::Screen,
+    stats: vga::hw::Stats,
+    last_stats: Instant,
 }
 
 impl VgaDisplay {
@@ -38,13 +40,30 @@ impl VgaDisplay {
             .map_err(|_| anyhow::anyhow!("VGA: wątek startowy zakończył się paniką"))?
             .map_err(|e| anyhow::anyhow!("VGA: {e:?}"))?;
         log::info!("VGA {} uruchomione, zegar pikseli {clock} Hz", timing.name);
-        Ok(VgaDisplay { screen })
+        Ok(VgaDisplay {
+            screen,
+            stats: vga::hw::stats(),
+            last_stats: Instant::now(),
+        })
     }
 }
 
 impl Display for VgaDisplay {
     fn render(&mut self, term: &mut Terminal) {
         self.screen.update(term);
+        // Diagnostyka: co 5 s, gdy przerwanie VGA nie nadążyło.
+        if self.last_stats.elapsed() >= Duration::from_secs(5) {
+            self.last_stats = Instant::now();
+            let s = vga::hw::stats();
+            if s != self.stats {
+                log::warn!(
+                    "VGA: spóźnione przerwania {} (razem), najdłuższe {} µs",
+                    s.late,
+                    s.max_isr_us
+                );
+                self.stats = s;
+            }
+        }
     }
 }
 

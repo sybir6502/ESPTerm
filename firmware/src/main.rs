@@ -153,15 +153,23 @@ fn load_settings(have_sd: bool) -> (Config, Session) {
     }
     match store.list_sessions() {
         Ok(list) => {
+            let empty = list.is_empty();
             for (id, s) in list {
                 match s {
-                    Ok(s) => return (config, s),
+                    // Bez `autostart` wybieramy pierwszą sesję, którą umiemy otworzyć.
+                    Ok(s) if matches!(s.transport, TransportCfg::Serial(_)) => return (config, s),
+                    Ok(s) => info!(
+                        "sesja {id}: łącze {} jeszcze nieobsługiwane, pomijam",
+                        s.transport.kind_name()
+                    ),
                     Err(e) => warn!("sesja {id}: {e}"),
                 }
             }
             // Pusta karta: zapisz przykładową sesję do edycji.
-            if let Err(e) = store.save_session(None, &fallback) {
-                warn!("nie mogę zapisać przykładowej sesji: {e}");
+            if empty {
+                if let Err(e) = store.save_session(None, &fallback) {
+                    warn!("nie mogę zapisać przykładowej sesji: {e}");
+                }
             }
         }
         Err(e) => warn!("{e}"),

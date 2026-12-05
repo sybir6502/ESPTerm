@@ -14,6 +14,14 @@ harness = false # testy jednostkowe są w crates/, tu nie ma harnessu testowego
 opt-level = "s"
 debug = true # symbole nie trafiają do flasha, a ułatwiają analizę paniki
 
+# Przerwanie VGA rysuje 640 pikseli w czasie jednej linii: tu liczy się
+# szybkość, nie rozmiar kodu.
+[profile.release.package.vga]
+opt-level = 3
+
+[profile.dev.package.vga]
+opt-level = 3
+
 [profile.dev]
 debug = true
 opt-level = "z"

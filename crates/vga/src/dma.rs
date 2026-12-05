@@ -5,17 +5,22 @@
 //! (front porch, impuls HSYNC, back porch). Linia wygaszania pionowego
 //! to jeden deskryptor ze stałym buforem. Lista jest zapętlona.
 //!
-//! Przerwanie `out_eof` przychodzi na początku co ósmej linii widocznej
-//! (wtedy rysuje 8 linii do przodu) i na końcu ramki (wtedy rysuje linie
-//! 0–7 następnej ramki).
+//! Przerwanie `out_eof` przychodzi po pobraniu przez DMA co ósmej linii
+//! widocznej i po pierwszej linii wygaszania pionowego. Przerwanie rysuje
+//! wtedy wszystkie brakujące linie, jak najdalej do przodu, ale nie nadpisuje
+//! linii, których DMA jeszcze nie wysłało. Dzięki temu ma zapas ok. 22 linii
+//! (0,7 ms) na opóźnienie, a spóźnione lub połączone przerwanie nadrabia
+//! zaległe linie zamiast je pomijać. Linie 0–30 następnej ramki są rysowane
+//! na początku wygaszania pionowego, na co jest 45 linii czasu.
 
 use crate::color::{HSYNC, VSYNC};
 use crate::timing::Timing;
 use alloc::vec::Vec;
 
-/// Liczba linii w pierścieniu i połowa, rysowana na jedno przerwanie.
-pub const RING_LINES: usize = 16;
-pub const HALF: usize = RING_LINES / 2;
+/// Liczba linii w pierścieniu.
+pub const RING_LINES: usize = 32;
+/// Co ile linii widocznych przychodzi przerwanie.
+pub const EOF_EVERY: usize = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Segment {
@@ -37,10 +42,12 @@ pub struct Desc {
 /// Co ma zrobić przerwanie po deskryptorze z flagą eof.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EofAction {
-    /// Narysuj linie `from..from+HALF` (te poza ekranem są pomijane).
-    Render { from: usize },
-    /// Koniec ramki: zwiększ licznik ramek i narysuj linie 0..HALF.
-    FrameEnd,
+    /// DMA pobrało linię `done`: dorysuj brakujące linie do `upto` (bez niej).
+    /// Linie `<= done` narysowane dopiero teraz zostały już wysłane nieaktualne.
+    Render { done: usize, upto: usize },
+    /// Początek wygaszania pionowego: zwiększ licznik ramek i narysuj linie
+    /// `0..upto` następnej ramki.
+    FrameStart { upto: usize },
 }
 
 /// Lista deskryptorów jednej ramki.
@@ -49,7 +56,7 @@ pub fn plan(t: &Timing) -> Vec<Desc> {
     for y in 0..t.v_visible {
         v.push(Desc {
             segment: Segment::Active { line: y },
-            eof: y as usize % HALF == 0,
+            eof: y as usize % EOF_EVERY == 0,
         });
         v.push(Desc {
             segment: Segment::HBlank,
@@ -60,29 +67,35 @@ pub fn plan(t: &Timing) -> Vec<Desc> {
         segment: Segment::VBlank { vsync },
         eof: false,
     };
+    let first_blank = v.len();
     v.extend((0..t.v_front).map(|_| blank(false)));
     v.extend((0..t.v_sync).map(|_| blank(true)));
     v.extend((0..t.v_back).map(|_| blank(false)));
-    if let Some(last) = v.last_mut() {
-        last.eof = true;
-    }
+    v[first_blank].eof = true;
     v
 }
 
 /// Akcja dla deskryptora o indeksie `index` (zgodnie z [`plan`]).
+///
+/// Linia `y` trafia do miejsca `y % RING_LINES` pierścienia, więc wolno ją
+/// narysować, gdy DMA pobrało już linię `y - RING_LINES`. Zostawiamy jedno
+/// miejsce zapasu na dane, które DMA mogło już wczytać do FIFO.
 #[inline(always)]
 pub fn eof_action(t: &Timing, index: usize) -> EofAction {
     let visible = t.v_visible as usize;
     if index < visible * 2 {
+        let line = index / 2;
         EofAction::Render {
-            from: index / 2 + HALF,
+            done: line,
+            upto: (line + RING_LINES - 1).min(visible),
         }
     } else {
-        EofAction::FrameEnd
+        EofAction::FrameStart {
+            upto: (RING_LINES - 1).min(visible),
+        }
     }
 }
 
-/// Bufor wygaszania poziomego (`h_blank` bajtów) w kolejności bajtów I2S.
 pub fn hblank_buffer(t: &Timing, vsync_active: bool) -> Vec<u8> {
     blank_line(t, 0, vsync_active)
 }
@@ -138,35 +151,57 @@ mod tests {
         }
     }
 
+    /// Symulacja ISR bez opóźnień przez dwie ramki: każda linia ramki 1
+    /// jest narysowana dokładnie raz, zanim DMA zacznie ją wysyłać, i żadne
+    /// rysowanie nie nadpisuje linii, której DMA jeszcze nie pobrało.
     #[test]
-    #[allow(clippy::needless_range_loop)]
     fn eof_schedule_renders_every_line_once_ahead_of_time() {
-        let t = VGA_640X480_60;
-        let p = plan(&t);
-        let mut rendered = std::vec![None; t.v_visible as usize];
-        // Kolejność w ramce: najpierw FrameEnd z poprzedniej ramki.
-        let mut events = std::vec![(usize::MAX, EofAction::FrameEnd)];
-        for (i, d) in p.iter().enumerate() {
-            if d.eof {
-                events.push((i, eof_action(&t, i)));
+        for t in [VGA_640X480_60, VGA_640X400_70] {
+            let visible = t.v_visible as usize;
+            let p = plan(&t);
+            let mut rendered = std::vec![0u32; visible];
+            let mut next = visible;
+            for frame in 0..2 {
+                let mut sent: Option<usize> = None; // ostatnia pobrana linia tej ramki
+                for (i, d) in p.iter().enumerate() {
+                    if let Segment::Active { line } = d.segment {
+                        let line = line as usize;
+                        if frame == 1 {
+                            assert!(next > line, "{}: linia {line} nienarysowana", t.name);
+                        }
+                        sent = Some(line);
+                    }
+                    if !d.eof {
+                        continue;
+                    }
+                    let (range, count) = match eof_action(&t, i) {
+                        EofAction::Render { done, upto } => {
+                            assert_eq!(Some(done), sent);
+                            for y in next..upto {
+                                // miejsce y % RING zajmowała linia y - RING
+                                if let Some(prev) = y.checked_sub(RING_LINES) {
+                                    assert!(prev < done, "{}: {y} nadpisuje {prev}", t.name);
+                                }
+                            }
+                            let r = next..upto.max(next);
+                            next = next.max(upto);
+                            (r, frame == 1)
+                        }
+                        EofAction::FrameStart { upto } => {
+                            assert_eq!(sent, Some(visible - 1));
+                            next = upto;
+                            (0..upto, frame == 0)
+                        }
+                    };
+                    if count {
+                        for y in range {
+                            rendered[y] += 1;
+                        }
+                    }
+                }
             }
+            assert!(rendered.iter().all(|&n| n == 1), "{}: {rendered:?}", t.name);
         }
-        events.pop(); // FrameEnd tej ramki dotyczy już następnej
-        for (i, ev) in events {
-            let (from, at_line) = match ev {
-                EofAction::FrameEnd => (0, -1i64),
-                EofAction::Render { from } => (from, (i / 2) as i64),
-            };
-            for y in from..(from + HALF).min(t.v_visible as usize) {
-                assert!(rendered[y].is_none(), "linia {y} rysowana dwa razy");
-                // Rysowanie musi być co najmniej HALF linii przed wyświetleniem,
-                // a linia nie może nadpisać slotu pierścienia jeszcze wyświetlanego.
-                assert!(y as i64 - at_line >= HALF as i64 || at_line < 0);
-                assert!(y as i64 - at_line < RING_LINES as i64);
-                rendered[y] = Some(at_line);
-            }
-        }
-        assert!(rendered.iter().all(Option::is_some));
     }
 
     #[test]

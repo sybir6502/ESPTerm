@@ -9,12 +9,12 @@
 //! [`start`] z wątku przypiętego do rdzenia 1, żeby Wi-Fi, Bluetooth i
 //! przerwanie klawiatury PS/2 (rdzeń 0) nie opóźniały rysowania.
 
-use crate::dma::{self, EofAction, Segment, HALF, RING_LINES};
+use crate::dma::{self, EofAction, Segment, RING_LINES};
 use crate::render::render_line;
 use crate::screen::Screen;
 use crate::timing::Timing;
 use core::ffi::c_void;
-use core::sync::atomic::AtomicU32;
+use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering::Relaxed};
 
 mod ffi {
     use core::ffi::c_void;
@@ -50,6 +50,7 @@ mod ffi {
             arg: *mut c_void,
             ret_handle: *mut *mut c_void,
         ) -> i32;
+        pub fn esp_timer_get_time() -> i64;
     }
 }
 
@@ -114,6 +115,29 @@ struct IsrState {
     ring: *mut u32,
     words_per_line: usize,
     descs_addr: u32,
+    /// Pierwsza linia bieżącej ramki, której jeszcze nie narysowano.
+    next_line: AtomicUsize,
+}
+
+/// Liczba przerwań, które przyszły za późno (DMA wysłało nieaktualne linie).
+static LATE: AtomicU32 = AtomicU32::new(0);
+/// Najdłuższy czas obsługi przerwania w µs.
+static MAX_ISR_US: AtomicU32 = AtomicU32::new(0);
+
+/// Statystyki sterownika do diagnostyki.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Stats {
+    /// Spóźnione przerwania od startu.
+    pub late: u32,
+    /// Najdłuższy czas obsługi przerwania w µs.
+    pub max_isr_us: u32,
+}
+
+pub fn stats() -> Stats {
+    Stats {
+        late: LATE.load(Relaxed),
+        max_isr_us: MAX_ISR_US.load(Relaxed),
+    }
 }
 
 /// Uruchomiony sterownik. Obraz działa do wyłączenia zasilania.
@@ -291,6 +315,7 @@ pub unsafe fn start(timing: Timing, pins: &Pins, screen: &'static Screen) -> Res
         ring: ring as *mut u32,
         words_per_line: width / 4,
         descs_addr: descs as usize as u32,
+        next_line: AtomicUsize::new(timing.v_visible as usize),
     }));
     i2s.int_clr().write(|w| w.bits(u32::MAX));
     let mut handle = core::ptr::null_mut();
@@ -320,8 +345,9 @@ pub unsafe fn start(timing: Timing, pins: &Pins, screen: &'static Screen) -> Res
     })
 }
 
-/// Przerwanie: rysuje kolejne linie do pierścienia.
+/// Przerwanie: dorysowuje brakujące linie do pierścienia.
 unsafe extern "C" fn isr(arg: *mut c_void) {
+    let t0 = ffi::esp_timer_get_time();
     let st = &*(arg as *const IsrState);
     let i2s = &*esp32::I2S1::ptr();
     let status = i2s.int_st().read();
@@ -331,19 +357,29 @@ unsafe extern "C" fn isr(arg: *mut c_void) {
     }
     let addr = i2s.out_eof_des_addr().read().bits();
     let index = (addr.wrapping_sub(st.descs_addr) as usize) / core::mem::size_of::<Lldesc>();
-    let from = match dma::eof_action(&st.timing, index) {
-        EofAction::Render { from } => from,
-        EofAction::FrameEnd => {
+    let (from, upto) = match dma::eof_action(&st.timing, index) {
+        EofAction::Render { done, upto } => {
+            let from = st.next_line.load(Relaxed);
+            if from <= done {
+                LATE.fetch_add(1, Relaxed);
+            }
+            (from, upto)
+        }
+        EofAction::FrameStart { upto } => {
             st.screen.next_frame();
-            0
+            (0, upto)
         }
     };
-    let to = (from + HALF).min(st.timing.v_visible as usize);
-    for y in from..to {
+    for y in from..upto {
         let line = core::slice::from_raw_parts_mut(
             st.ring.add((y % RING_LINES) * st.words_per_line),
             st.words_per_line,
         );
         render_line(st.screen, y, st.sync_idle, line);
+    }
+    st.next_line.store(from.max(upto), Relaxed);
+    let us = (ffi::esp_timer_get_time() - t0) as u32;
+    if us > MAX_ISR_US.load(Relaxed) {
+        MAX_ISR_US.store(us, Relaxed);
     }
 }
