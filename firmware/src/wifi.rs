@@ -40,10 +40,7 @@ impl Wifi {
         }
         wifi.set_configuration(&Configuration::Client(ClientConfiguration::default()))?;
         wifi.start()?;
-        Ok(Wifi {
-            wifi,
-            networks,
-        })
+        Ok(Wifi { wifi, networks })
     }
 
     /// Zapewnia połączenie; `status` dostaje komunikaty do pokazania na ekranie.
@@ -61,18 +58,20 @@ impl Wifi {
         });
         // Najpierw znane sieci, które widać (w kolejności z config.toml),
         // potem pozostałe (np. ukryte SSID).
-        let mut order: Vec<&WifiNetwork> = self
+        // Kopia listy: try_network() potrzebuje &mut self.
+        let mut order: Vec<WifiNetwork> = self
             .networks
             .iter()
             .filter(|n| seen.iter().any(|ap| ap.ssid.as_str() == n.ssid))
+            .cloned()
             .collect();
         for n in &self.networks {
             if !order.iter().any(|o| o.ssid == n.ssid) {
-                order.push(n);
+                order.push(n.clone());
             }
         }
         let mut last_err = None;
-        for net in order {
+        for net in &order {
             status(&format!("Wi-Fi: łączę z „{}”…", net.ssid));
             match self.try_network(net, &seen) {
                 Ok(ip) => {
