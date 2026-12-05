@@ -7,6 +7,12 @@ use std::io::Read;
 pub struct Ps2Input {
     queue: &'static ByteQueue<{ ps2::hw::QUEUE_SIZE }>,
     keyboard: Keyboard,
+    /// Stan lampek wysłany do klawiatury (Num, Caps); `None` = jeszcze nie.
+    leds: Option<(bool, bool)>,
+    /// Czy klawiatura cokolwiek przysłała (jeśli nie, ponowimy RESET).
+    heard: bool,
+    started: std::time::Instant,
+    reset_retries: u8,
 }
 
 impl Ps2Input {
@@ -14,24 +20,65 @@ impl Ps2Input {
         let queue =
             unsafe { ps2::hw::start(crate::board::PS2_KBD_CLK, crate::board::PS2_KBD_DATA) }
                 .map_err(|e| anyhow::anyhow!("PS/2: błąd ESP-IDF {:#x}", e.0))?;
+        reset_keyboard();
         Ok(Ps2Input {
             queue,
             keyboard: Keyboard::new(layout),
+            leds: None,
+            heard: false,
+            started: std::time::Instant::now(),
+            reset_retries: 0,
         })
     }
 
-    #[allow(dead_code)] // użyje jej menu konfiguracyjne (etap 2)
     pub fn set_layout(&mut self, layout: Layout) {
         self.keyboard.set_layout(layout);
     }
 
     /// Dopisuje naciśnięte klawisze do `out`.
     pub fn poll(&mut self, out: &mut Vec<KeyInput>) {
+        let mut got = false;
         while let Some(b) = self.queue.pop() {
+            got = true;
+            self.heard = true;
+            if b == 0xAA {
+                // Klawiatura po autoteście (włączenie albo RESET): lampki
+                // trzeba ustawić od nowa.
+                log::info!("PS/2: klawiatura gotowa");
+                self.leds = None;
+            }
             if let Some(k) = self.keyboard.process_byte(b) {
                 out.push(k);
             }
         }
+        // Cisza po starcie: klawiatura mogła jeszcze robić autotest albo
+        // przejściówka USB→PS/2 włączyła ją później. Ponów RESET (2 razy).
+        if !self.heard
+            && self.reset_retries < 2
+            && self.started.elapsed()
+                > std::time::Duration::from_secs(2 + 2 * self.reset_retries as u64)
+        {
+            self.reset_retries += 1;
+            reset_keyboard();
+        }
+        // Lampki Num/Caps Lock, gdy stan się zmienił.
+        let locks = self.keyboard.locks();
+        if got && self.leds != Some(locks) {
+            self.leds = Some(locks);
+            if let Err(e) = ps2::hw::set_leds(false, locks.0, locks.1) {
+                log::warn!("PS/2: lampki: {e:?}");
+            }
+        }
+    }
+}
+
+/// Polecenie RESET: klawiatura odpowiada 0xFA, a po autoteście (~0,5 s) 0xAA.
+/// Klawiatury dwutrybowe (USB z przejściówką na PS/2) często milczą, dopóki
+/// go nie dostaną.
+fn reset_keyboard() {
+    match ps2::hw::send(0xFF) {
+        Ok(()) => log::info!("PS/2: wysłano RESET do klawiatury"),
+        Err(e) => log::warn!("PS/2: klawiatura nie przyjęła RESET ({e:?}); podłączona?"),
     }
 }
 

@@ -56,6 +56,11 @@ impl Keyboard {
     /// Przetwarza bajt od klawiatury. Zwraca klawisz, gdy został naciśnięty
     /// (także autopowtarzanie).
     pub fn process_byte(&mut self, b: u8) -> Option<KeyInput> {
+        // Odpowiedzi na polecenia (ACK, wynik autotestu, echo, „powtórz”)
+        // nie są kodami klawiszy w zestawie 2.
+        if matches!(b, 0xFA | 0xAA | 0xFC | 0xFD | 0xEE | 0xFE | 0x00 | 0xFF) {
+            return None;
+        }
         let ev = match self.set2.advance_state(b) {
             Ok(Some(ev)) => ev,
             _ => return None,

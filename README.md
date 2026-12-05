@@ -239,6 +239,10 @@ Dimitar Toshkov Zhekov) na licencji SIL Open Font License 1.1
   TTL 3,3 V trzeba dzielnika lub konwertera na linii TX. Wyjście TX to otwarty
   dren z podciągnięciem 22 kΩ, więc powyżej 115200 Bd dodaj w przejściówce
   podciągnięcie ok. 4,7 kΩ do 5 V.
+- Klawiatura USB działa przez pasywną przejściówkę na PS/2 tylko wtedy, gdy
+  sama obsługuje PS/2 (klawiatury „dwutrybowe”). Terminal wysyła jej przy
+  starcie polecenie RESET, na które wiele takich klawiatur czeka; w logu
+  widać wtedy „PS/2: klawiatura gotowa”. Lampki Caps/Num Lock są sterowane.
 - Bluetooth Classic i Wi-Fi dzielą jedno radio. Oba stosy startują dopiero
   przy pierwszej sesji, która ich potrzebuje, i potem działają razem (ESP32
   przełącza radio między nimi). Gdy zabraknie pamięci, zrestartuj płytkę przed
