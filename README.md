@@ -129,9 +129,9 @@ wpisywane przy połączeniu.
 | Etap | Zakres | Stan |
 |---|---|---|
 | 0 | Emulator VT100/xterm, UTF-8 i strony kodowe, kodowanie klawiszy, format sesji, zapis na SD | ✅ gotowe i przetestowane na PC |
-| 0 | Szkielet firmware: montowanie SD, wybór sesji, UART, pętla sesji | ⚠️ napisane, jeszcze nie skompilowane |
-| 1 | Sterownik VGA (I2S + DMA, 640×480, tryb tekstowy 80×30) i font 8×16 z polskimi znakami | ⚠️ logika przetestowana na PC, część sprzętowa czeka na test na płytce |
-| 1 | Klawiatura PS/2 z układami PL (programisty), US, DE | ⚠️ jw. |
+| 0 | Szkielet firmware: montowanie SD, wybór sesji, UART, pętla sesji | ✅ działa na płytce |
+| 1 | Sterownik VGA (I2S + DMA, 640×480, tryb tekstowy 80×30) i font 8×16 z polskimi znakami | ✅ stabilny obraz na płytce |
+| 1 | Klawiatura PS/2 z układami PL (programisty), US, DE | ⚠️ czeka na test na płytce |
 | 2 | Menu wyboru sesji | ⚠️ napisane, czeka na test na płytce |
 | 2 | Edycja sesji i ustawień w menu | ⏳ |
 | 3 | Wi-Fi, telnet, SSH (`sunset`) | ⏳ |
