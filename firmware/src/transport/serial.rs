@@ -65,7 +65,14 @@ impl<'d> SerialTransport<'d> {
 impl Transport for SerialTransport<'_> {
     fn read(&mut self, buf: &mut [u8], timeout_ms: u32) -> anyhow::Result<usize> {
         let ticks = TickType::new_millis(timeout_ms as u64).ticks();
-        Ok(self.uart.read(buf, ticks)?)
+        match self.uart.read(buf, ticks) {
+            Ok(n) => Ok(n),
+            // Brak danych w zadanym czasie to normalna sytuacja, nie błąd łącza.
+            Err(e) if e.code() == esp_idf_svc::sys::ESP_ERR_TIMEOUT as esp_idf_svc::sys::esp_err_t => {
+                Ok(0)
+            },
+            Err(e) => Err(e.into()),
+        }
     }
 
     fn write_all(&mut self, mut data: &[u8]) -> anyhow::Result<()> {
