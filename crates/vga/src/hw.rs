@@ -123,6 +123,12 @@ struct IsrState {
 static LATE: AtomicU32 = AtomicU32::new(0);
 /// Najdłuższy czas obsługi przerwania w µs.
 static MAX_ISR_US: AtomicU32 = AtomicU32::new(0);
+/// Liczba wywołań przerwania, narysowanych linii i łączny czas w przerwaniu.
+static CALLS: AtomicU32 = AtomicU32::new(0);
+static LINES: AtomicU32 = AtomicU32::new(0);
+static BUSY_US: AtomicU32 = AtomicU32::new(0);
+/// Wynik testu przy starcie: czas narysowania jednej linii w ns.
+static BENCH_NS_PER_LINE: AtomicU32 = AtomicU32::new(0);
 
 /// Statystyki sterownika do diagnostyki.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -131,12 +137,24 @@ pub struct Stats {
     pub late: u32,
     /// Najdłuższy czas obsługi przerwania w µs.
     pub max_isr_us: u32,
+    /// Wywołania przerwania od startu.
+    pub calls: u32,
+    /// Narysowane linie od startu.
+    pub lines: u32,
+    /// Łączny czas spędzony w przerwaniu (µs, licznik się zawija).
+    pub busy_us: u32,
+    /// Test przy starcie: ns na linię (rysowanie poza przerwaniem).
+    pub bench_ns_per_line: u32,
 }
 
 pub fn stats() -> Stats {
     Stats {
         late: LATE.load(Relaxed),
         max_isr_us: MAX_ISR_US.load(Relaxed),
+        calls: CALLS.load(Relaxed),
+        lines: LINES.load(Relaxed),
+        busy_us: BUSY_US.load(Relaxed),
+        bench_ns_per_line: BENCH_NS_PER_LINE.load(Relaxed),
     }
 }
 
@@ -317,6 +335,16 @@ pub unsafe fn start(timing: Timing, pins: &Pins, screen: &'static Screen) -> Res
         descs_addr: descs as usize as u32,
         next_line: AtomicUsize::new(timing.v_visible as usize),
     }));
+    // Test szybkości: cała ramka narysowana zwykłym wywołaniem (DMA jeszcze
+    // nie działa, pierścień i tak zostanie nadpisany).
+    {
+        let visible = timing.v_visible as usize;
+        render_lines(state, 0, RING_LINES); // rozgrzanie
+        let t0 = ffi::esp_timer_get_time();
+        render_lines(state, 0, visible);
+        let dt = (ffi::esp_timer_get_time() - t0) as u32;
+        BENCH_NS_PER_LINE.store(dt * 1000 / visible as u32, Relaxed);
+    }
     i2s.int_clr().write(|w| w.bits(u32::MAX));
     let mut handle = core::ptr::null_mut();
     let err = ffi::esp_intr_alloc(
@@ -343,6 +371,19 @@ pub unsafe fn start(timing: Timing, pins: &Pins, screen: &'static Screen) -> Res
     Ok(Vga {
         real_pixel_clock_hz: real_apll / 2,
     })
+}
+
+/// Rysuje linie `from..upto` do pierścienia (w IRAM, jak przerwanie).
+#[link_section = ".iram1.espterm_vga_render"]
+#[inline(never)]
+unsafe fn render_lines(st: &IsrState, from: usize, upto: usize) {
+    for y in from..upto {
+        let line = core::slice::from_raw_parts_mut(
+            st.ring.add((y % RING_LINES) * st.words_per_line),
+            st.words_per_line,
+        );
+        render_line(st.screen, y, st.sync_idle, line);
+    }
 }
 
 /// Przerwanie: dorysowuje brakujące linie do pierścienia.
@@ -375,15 +416,12 @@ unsafe extern "C" fn isr(arg: *mut c_void) {
             (0, upto)
         }
     };
-    for y in from..upto {
-        let line = core::slice::from_raw_parts_mut(
-            st.ring.add((y % RING_LINES) * st.words_per_line),
-            st.words_per_line,
-        );
-        render_line(st.screen, y, st.sync_idle, line);
-    }
+    render_lines(st, from, upto);
     st.next_line.store(from.max(upto), Relaxed);
     let us = (ffi::esp_timer_get_time() - t0) as u32;
+    CALLS.fetch_add(1, Relaxed);
+    LINES.fetch_add(upto.saturating_sub(from) as u32, Relaxed);
+    BUSY_US.fetch_add(us, Relaxed);
     if us > MAX_ISR_US.load(Relaxed) {
         MAX_ISR_US.store(us, Relaxed);
     }

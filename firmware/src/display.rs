@@ -60,17 +60,29 @@ impl Display for VgaDisplay {
     fn render(&mut self, term: &mut Terminal) {
         self.screen.update(term);
         // Diagnostyka: co 5 s, gdy przerwanie VGA nie nadążyło.
-        if self.last_stats.elapsed() >= Duration::from_secs(5) {
+        let dt = self.last_stats.elapsed();
+        if dt >= Duration::from_secs(5) {
             self.last_stats = Instant::now();
             let s = vga::hw::stats();
-            if s != self.stats {
+            let p = self.stats;
+            if s.late != p.late || p.calls == 0 {
+                let secs = dt.as_secs_f32();
+                let lines = s.lines.wrapping_sub(p.lines);
+                let busy = s.busy_us.wrapping_sub(p.busy_us);
                 log::warn!(
-                    "VGA: spóźnione przerwania {} (razem), najdłuższe {} µs",
+                    "VGA: {:.0} przerwań/s, {:.0} linii/s (potrzeba 28800), {:.1} µs/linię \
+                     w przerwaniu, test {:.1} µs/linię, zajętość rdzenia {:.0}%, \
+                     spóźnione {} (razem), najdłuższe {} µs",
+                    s.calls.wrapping_sub(p.calls) as f32 / secs,
+                    lines as f32 / secs,
+                    busy as f32 / lines.max(1) as f32,
+                    s.bench_ns_per_line as f32 / 1000.0,
+                    busy as f32 / (secs * 10_000.0),
                     s.late,
                     s.max_isr_us
                 );
-                self.stats = s;
             }
+            self.stats = s;
         }
     }
 }
