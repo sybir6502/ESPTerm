@@ -62,7 +62,7 @@ fn main() -> anyhow::Result<()> {
         }
     };
     let have_sd = sd_card.is_some();
-    let config = load_config(have_sd);
+    let mut config = load_config(have_sd);
 
     let keyboard = match Ps2Input::start(layout(config.keyboard)) {
         Ok(k) => Some(k),
@@ -99,7 +99,7 @@ fn main() -> anyhow::Result<()> {
     let mut last: Option<String> = None;
     loop {
         let sessions = load_sessions(have_sd);
-        let index = choose_session(
+        let action = choose_session(
             &mut ui,
             &sessions,
             autostart.take(),
@@ -107,6 +107,68 @@ fn main() -> anyhow::Result<()> {
             last.as_deref(),
             have_sd,
         );
+        let index = match action {
+            ui::Action::Start(i) => i,
+            ui::Action::None => continue,
+            ui::Action::New
+            | ui::Action::Edit(_)
+            | ui::Action::Delete(_)
+            | ui::Action::Settings
+                if !have_sd =>
+            {
+                message = Some("Zmiany wymagają karty SD (zapis w vga32term/)".into());
+                continue;
+            }
+            ui::Action::New => {
+                if let Some(id) = edit_session(&mut ui, None, ui::SessionForm::blank()) {
+                    last = Some(id);
+                }
+                continue;
+            }
+            ui::Action::Edit(i) => {
+                let (id, session) = &sessions[i];
+                let Ok(session) = session else { continue };
+                // Sesja wbudowana jest szablonem: zapis tworzy nowy plik.
+                let (id, session) = if id.is_empty() {
+                    let mut s = session.clone();
+                    s.name = "Nowa sesja UART".into();
+                    (None, s)
+                } else {
+                    (Some(id.as_str()), session.clone())
+                };
+                if let Some(id) = edit_session(&mut ui, id, session) {
+                    last = Some(id);
+                }
+                continue;
+            }
+            ui::Action::Delete(i) => {
+                let (id, s) = &sessions[i];
+                let name = s.as_ref().map_or(id.as_str(), |s| s.name.as_str());
+                message = Some(match Store::new(sd::CONFIG_DIR).delete_session(id) {
+                    Ok(()) => format!("Usunięto sesję „{name}”"),
+                    Err(e) => format!("Nie usunięto „{name}”: {e}"),
+                });
+                continue;
+            }
+            ui::Action::Settings => {
+                let names = sessions
+                    .iter()
+                    .filter(|(id, _)| !id.is_empty())
+                    .filter_map(|(id, s)| s.as_ref().ok().map(|s| (id.clone(), s.name.clone())))
+                    .collect();
+                if let Some(c) = edit_config(&mut ui, config.clone(), names) {
+                    if let Some(kb) = ui.keyboard.as_mut() {
+                        kb.set_layout(layout(c.keyboard));
+                    }
+                    if let Some(w) = net.as_mut() {
+                        w.set_networks(c.wifi.clone());
+                    }
+                    config = c;
+                    message = Some("Zapisano ustawienia".into());
+                }
+                continue;
+            }
+        };
         let (id, session) = &sessions[index];
         let Ok(session) = session else { continue };
         last = Some(id.clone());
@@ -167,17 +229,23 @@ fn choose_session(
     message: Option<String>,
     last: Option<&str>,
     have_sd: bool,
-) -> usize {
+) -> ui::Action {
     use std::time::{Duration, Instant};
     let entries = sessions
         .iter()
-        .map(|(id, s)| match s {
-            Ok(s) => ui::Entry::new(
-                s,
-                (!supported(&s.transport))
-                    .then(|| format!("łącze {} jeszcze nieobsługiwane", s.transport.kind_name())),
-            ),
-            Err(e) => ui::Entry::broken(id, e.clone()),
+        .map(|(id, s)| {
+            let mut e = match s {
+                Ok(s) => ui::Entry::new(
+                    s,
+                    (!supported(&s.transport)).then(|| {
+                        format!("łącze {} jeszcze nieobsługiwane", s.transport.kind_name())
+                    }),
+                ),
+                Err(e) => ui::Entry::broken(id, e.clone()),
+            };
+            // Pusty identyfikator: sesja wbudowana (nie ma pliku na karcie).
+            e.fixed = id.is_empty();
+            e
         })
         .collect();
     let mut menu = ui::Menu::new(format!("ESPTerm {}", env!("CARGO_PKG_VERSION")), entries);
@@ -199,28 +267,20 @@ fn choose_session(
 
     let mut term = Terminal::new(TIMING.cols(), TIMING.rows(), 0);
     let mut console = ui::ConsoleKeys::new();
-    let (mut keys, mut bytes) = (Vec::new(), Vec::new());
+    let mut pressed = Vec::new();
     let mut next_tick = Instant::now() + Duration::from_secs(1);
     loop {
-        keys.clear();
-        if let Some(kb) = ui.keyboard.as_mut() {
-            kb.poll(&mut keys);
-        }
-        bytes.clear();
-        ui.console.poll(&mut bytes);
-        let pressed = keys
-            .iter()
-            .map(|k| k.key)
-            .chain(bytes.iter().filter_map(|&b| console.push(b)));
-        for key in pressed {
-            if let ui::Action::Start(i) = menu.key(key) {
-                return i;
+        poll_keys(ui, &mut console, &mut pressed);
+        for key in pressed.drain(..) {
+            match menu.key(key) {
+                ui::Action::None => {}
+                action => return action,
             }
         }
         if Instant::now() >= next_tick {
             next_tick += Duration::from_secs(1);
-            if let ui::Action::Start(i) = menu.tick_second() {
-                return i;
+            if let a @ ui::Action::Start(_) = menu.tick_second() {
+                return a;
             }
         }
         if menu.take_dirty() {
@@ -229,6 +289,82 @@ fn choose_session(
         ui.display.render(&mut term);
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+
+/// Klawisze z PS/2 i konsoli USB (bez modyfikatorów).
+fn poll_keys(ui: &mut Ui, console: &mut ui::ConsoleKeys, out: &mut Vec<Key>) {
+    let mut keys = Vec::new();
+    if let Some(kb) = ui.keyboard.as_mut() {
+        kb.poll(&mut keys);
+    }
+    out.extend(keys.iter().map(|k| k.key));
+    let mut bytes = Vec::new();
+    ui.console.poll(&mut bytes);
+    out.extend(bytes.iter().filter_map(|&b| console.push(b)));
+}
+
+/// Pętla edytora formularza. `save` zapisuje wynik; błąd zostaje na ekranie
+/// i edycja trwa dalej. Zwraca `true` po zapisie, `false` po rezygnacji.
+fn run_editor<F: ui::Form>(
+    ui: &mut Ui,
+    editor: &mut ui::Editor<F>,
+    mut save: impl FnMut(&F) -> Result<(), String>,
+) -> bool {
+    use std::time::Duration;
+    let mut term = Terminal::new(TIMING.cols(), TIMING.rows(), 0);
+    let mut console = ui::ConsoleKeys::new();
+    let mut pressed = Vec::new();
+    loop {
+        poll_keys(ui, &mut console, &mut pressed);
+        for key in pressed.drain(..) {
+            match editor.key(key) {
+                ui::EditorAction::None => {}
+                ui::EditorAction::Cancel => return false,
+                ui::EditorAction::Save => match save(&editor.form) {
+                    Ok(()) => return true,
+                    Err(e) => editor.set_message(Some(e)),
+                },
+            }
+        }
+        if editor.take_dirty() {
+            editor.draw(&mut term);
+        }
+        ui.display.render(&mut term);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Edycja (albo tworzenie, gdy `id = None`) sesji. Zwraca identyfikator
+/// zapisanej sesji.
+fn edit_session(ui: &mut Ui, id: Option<&str>, session: Session) -> Option<String> {
+    let store = Store::new(sd::CONFIG_DIR);
+    let mut editor = ui::Editor::new(ui::SessionForm::new(session, id.is_none()));
+    let mut saved = None;
+    run_editor(ui, &mut editor, |f| {
+        let new_id = store
+            .save_session(id, &f.session)
+            .map_err(|e| format!("Nie zapisano: {e}"))?;
+        info!("zapisano sesję {new_id}");
+        saved = Some(new_id);
+        Ok(())
+    });
+    saved
+}
+
+/// Edycja `config.toml`. Zwraca zapisaną konfigurację.
+fn edit_config(ui: &mut Ui, config: Config, sessions: Vec<(String, String)>) -> Option<Config> {
+    let store = Store::new(sd::CONFIG_DIR);
+    let mut editor = ui::Editor::new(ui::ConfigForm::new(config, sessions));
+    let mut saved = None;
+    run_editor(ui, &mut editor, |f| {
+        let c = f.result();
+        store
+            .save_config(&c)
+            .map_err(|e| format!("Nie zapisano: {e}"))?;
+        saved = Some(c);
+        Ok(())
+    });
+    saved
 }
 
 /// Uruchamia stos Bluetooth przy pierwszym użyciu.
@@ -344,22 +480,13 @@ fn ask_password(ui: &mut Ui, term: &mut Terminal, prompt: &str) -> Option<String
     term.set_encoding(term_core::Encoding::Utf8);
     term.feed(format!("\r\n\x1b[0;1;33m{prompt}\x1b[0m").as_bytes());
     let mut console = ui::ConsoleKeys::new();
-    let (mut keys, mut bytes) = (Vec::new(), Vec::new());
+    let mut pressed = Vec::new();
     let mut password = String::new();
     let result = loop {
-        keys.clear();
-        if let Some(kb) = ui.keyboard.as_mut() {
-            kb.poll(&mut keys);
-        }
-        bytes.clear();
-        ui.console.poll(&mut bytes);
-        let pressed: Vec<Key> = keys
-            .iter()
-            .map(|k| k.key)
-            .chain(bytes.iter().filter_map(|&b| console.push(b)))
-            .collect();
+        pressed.clear();
+        poll_keys(ui, &mut console, &mut pressed);
         let mut done = None;
-        for key in pressed {
+        for &key in &pressed {
             match key {
                 Key::Enter => {
                     done = Some(Some(std::mem::take(&mut password)));

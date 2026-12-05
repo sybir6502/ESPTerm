@@ -1,13 +1,17 @@
 //! Klawisze z konsoli USB (`espflash monitor`): bajty → [`Key`].
 //!
-//! Obsługuje tylko to, czego potrzebują ekrany terminala: znaki, Enter,
-//! Backspace i strzałki (`ESC [ A` itd.).
+//! Obsługuje to, czego potrzebują ekrany terminala: znaki, Enter,
+//! Backspace, strzałki (`ESC [ A` itd.), Delete, PgUp/PgDn i F1–F12.
 
 use term_core::Key;
 
 #[derive(Default)]
 pub struct ConsoleKeys {
     state: State,
+    /// Liczba w sekwencji `ESC [ n ~`.
+    param: u16,
+    /// `ESC O`: F1–F4 (`ESC O P`…`S`).
+    ss3: bool,
 }
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
@@ -37,13 +41,22 @@ impl ConsoleKeys {
             (State::Ground, _) => None,
             (State::Escape, b'[' | b'O') => {
                 self.state = State::Csi;
+                self.param = 0;
+                self.ss3 = b == b'O';
                 None
             }
             (State::Escape, _) => {
                 self.state = State::Ground;
                 Some(Key::Escape)
             }
-            (State::Csi, b'0'..=b'9' | b';') => None,
+            (State::Csi, d @ b'0'..=b'9') => {
+                self.param = self
+                    .param
+                    .saturating_mul(10)
+                    .saturating_add((d - b'0') as u16);
+                None
+            }
+            (State::Csi, b';') => None,
             (State::Csi, b) => {
                 self.state = State::Ground;
                 match b {
@@ -53,6 +66,19 @@ impl ConsoleKeys {
                     b'D' => Some(Key::Left),
                     b'H' => Some(Key::Home),
                     b'F' => Some(Key::End),
+                    b'P'..=b'S' if self.ss3 => Some(Key::F(b - b'P' + 1)),
+                    b'~' => match self.param {
+                        1 | 7 => Some(Key::Home),
+                        2 => Some(Key::Insert),
+                        3 => Some(Key::Delete),
+                        4 | 8 => Some(Key::End),
+                        5 => Some(Key::PageUp),
+                        6 => Some(Key::PageDown),
+                        11..=15 => Some(Key::F((self.param - 10) as u8)),
+                        17..=21 => Some(Key::F((self.param - 11) as u8)),
+                        23 | 24 => Some(Key::F((self.param - 12) as u8)),
+                        _ => None,
+                    },
                     _ => None,
                 }
             }
@@ -81,6 +107,10 @@ mod tests {
                 Key::Up,
                 Key::Char('x')
             ]
+        );
+        assert_eq!(
+            keys(b"\x1bOQ\x1b[3~\x1b[24~\x1b[15~\x1b[5~"),
+            [Key::F(2), Key::Delete, Key::F(12), Key::F(5), Key::PageUp]
         );
     }
 }

@@ -1,11 +1,12 @@
 //! Menu wyboru sesji, pokazywane przy starcie i po zakończeniu sesji.
 //!
 //! Sterowanie: strzałki, PgUp/PgDn, Home/End, Enter; cyfry 1–9 od razu
-//! uruchamiają sesję o tym numerze. Odliczanie autostartu przerywa
+//! uruchamiają sesję o tym numerze; E edytuje, N tworzy nową sesję, D usuwa
+//! (z potwierdzeniem), U otwiera ustawienia. Odliczanie autostartu przerywa
 //! dowolny klawisz.
 
+use crate::form::{fit, goto, pad};
 use session::{BluetoothRole, Session, Transport};
-use std::fmt::Write as _;
 use term_core::{Key, Terminal};
 
 /// Pozycja menu.
@@ -17,6 +18,8 @@ pub struct Entry {
     /// Powód, dla którego sesji nie da się uruchomić (błąd pliku,
     /// nieobsługiwane łącze). `None` = można uruchomić.
     pub problem: Option<String>,
+    /// Sesja wbudowana: nie da się jej usunąć, edycja tworzy nową sesję.
+    pub fixed: bool,
 }
 
 impl Entry {
@@ -25,6 +28,7 @@ impl Entry {
             name: session.name.clone(),
             detail: describe_transport(&session.transport),
             problem,
+            fixed: false,
         }
     }
 
@@ -34,6 +38,7 @@ impl Entry {
             name: format!("{id}.toml"),
             detail: "błąd pliku".into(),
             problem: Some(error),
+            fixed: false,
         }
     }
 }
@@ -58,6 +63,14 @@ pub enum Action {
     None,
     /// Uruchom sesję o tym indeksie.
     Start(usize),
+    /// Edytuj sesję.
+    Edit(usize),
+    /// Utwórz nową sesję.
+    New,
+    /// Usuń sesję (użytkownik już potwierdził).
+    Delete(usize),
+    /// Ustawienia ogólne.
+    Settings,
 }
 
 pub struct Menu {
@@ -71,6 +84,8 @@ pub struct Menu {
     message: Option<String>,
     /// Autostart: (indeks, pozostałe sekundy).
     countdown: Option<(usize, u32)>,
+    /// Czeka na potwierdzenie usunięcia tej pozycji.
+    confirm_delete: Option<usize>,
     dirty: bool,
 }
 
@@ -88,6 +103,7 @@ impl Menu {
             info: None,
             message: None,
             countdown: None,
+            confirm_delete: None,
             dirty: true,
         }
     }
@@ -143,6 +159,18 @@ impl Menu {
         if self.countdown.take().is_some() {
             self.dirty = true;
         }
+        if let Some(i) = self.confirm_delete.take() {
+            self.dirty = true;
+            return match key {
+                Key::Char('t' | 'T') => Action::Delete(i),
+                _ => Action::None,
+            };
+        }
+        match key {
+            Key::Char('n' | 'N') => return Action::New,
+            Key::Char('u' | 'U') => return Action::Settings,
+            _ => {}
+        }
         let n = self.entries.len();
         if n == 0 {
             return Action::None;
@@ -156,6 +184,25 @@ impl Menu {
             Key::Home => self.select(0),
             Key::End => self.select(n - 1),
             Key::Enter => return self.activate(self.selected),
+            Key::Char('e' | 'E') => {
+                let e = &self.entries[self.selected];
+                if e.problem.is_some() && e.detail == "błąd pliku" {
+                    self.set_message(Some(
+                        "Pliku z błędem nie da się edytować tutaj; popraw go na karcie albo usuń (D)"
+                            .into(),
+                    ));
+                } else {
+                    return Action::Edit(self.selected);
+                }
+            }
+            Key::Char('d' | 'D') | Key::Delete => {
+                if self.entries[self.selected].fixed {
+                    self.set_message(Some("Sesji wbudowanej nie można usunąć".into()));
+                } else {
+                    self.confirm_delete = Some(self.selected);
+                    self.set_message(None);
+                }
+            }
             Key::Char(c @ '1'..='9') => {
                 let i = c as usize - '1' as usize;
                 if i < n {
@@ -273,6 +320,16 @@ impl Menu {
             s.push_str(&fit(m, cols - 4));
             s.push_str("\x1b[0m");
         }
+        if let Some(i) = self.confirm_delete {
+            goto(&mut s, rows - 3, 2);
+            s.push_str("\x1b[1;33m");
+            let text = format!(
+                "Usunąć sesję „{}”? T – tak, inny klawisz – nie",
+                self.entries[i].name
+            );
+            s.push_str(&fit(&text, cols - 4));
+            s.push_str("\x1b[0m");
+        }
         if let Some((i, secs)) = self.countdown {
             goto(&mut s, rows - 3, 2);
             s.push_str("\x1b[1;33m");
@@ -287,37 +344,12 @@ impl Menu {
         goto(&mut s, rows - 1, 0);
         s.push_str("\x1b[30;47m");
         s.push_str(&pad(
-            " ↑↓ wybór   Enter uruchom   1–9 szybki wybór   F12 w sesji: powrót do menu",
+            " ↑↓ wybór  Enter uruchom  E edytuj  N nowa  D usuń  U ustawienia  F12: powrót",
             cols,
         ));
         s.push_str("\x1b[0m");
         term.feed(s.as_bytes());
     }
-}
-
-fn goto(s: &mut String, row: usize, col: usize) {
-    let _ = write!(s, "\x1b[{};{}H", row + 1, col + 1);
-}
-
-/// Przycina tekst do `w` znaków (z „…” na końcu, gdy za długi).
-fn fit(text: &str, w: usize) -> String {
-    if text.chars().count() <= w {
-        text.to_string()
-    } else if w == 0 {
-        String::new()
-    } else {
-        let mut t: String = text.chars().take(w - 1).collect();
-        t.push('…');
-        t
-    }
-}
-
-/// Przycina albo dopełnia spacjami do dokładnie `w` znaków.
-fn pad(text: &str, w: usize) -> String {
-    let mut t = fit(text, w);
-    let n = t.chars().count();
-    t.extend(std::iter::repeat_n(' ', w - n));
-    t
 }
 
 #[cfg(test)]
@@ -418,6 +450,31 @@ mod tests {
         assert!(lines[29].contains("Enter uruchom"));
         assert!(lines.iter().all(|l| l.chars().count() == 80));
         assert_eq!(t.cursor(), None, "kursor ukryty");
+    }
+
+    #[test]
+    fn edit_new_delete_settings() {
+        let mut m = menu();
+        assert_eq!(m.key(Key::Char('e')), Action::Edit(0));
+        assert_eq!(m.key(Key::Char('N')), Action::New);
+        assert_eq!(m.key(Key::Char('u')), Action::Settings);
+        // usuwanie z potwierdzeniem
+        assert_eq!(m.key(Key::Char('d')), Action::None);
+        assert_eq!(m.key(Key::Char('x')), Action::None);
+        assert_eq!(m.key(Key::Char('d')), Action::None);
+        let mut t = Terminal::new(80, 30, 0);
+        m.draw(&mut t);
+        assert!(screen_text(&t).join("").contains("Usunąć sesję „Router”?"));
+        assert_eq!(m.key(Key::Char('t')), Action::Delete(0));
+        // pliku z błędem nie edytujemy, sesji wbudowanej nie usuwamy
+        m.key(Key::End);
+        assert_eq!(m.key(Key::Char('e')), Action::None);
+        let mut fixed = Entry::new(&serial("Wbudowana"), None);
+        fixed.fixed = true;
+        let mut m = Menu::new("ESPTerm", vec![fixed]);
+        assert_eq!(m.key(Key::Char('d')), Action::None);
+        assert_eq!(m.key(Key::Char('t')), Action::None);
+        assert_eq!(m.key(Key::Char('e')), Action::Edit(0));
     }
 
     #[test]

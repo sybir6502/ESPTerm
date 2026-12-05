@@ -122,4 +122,9 @@ impl Wifi {
         self.wifi.wait_netif_up().context("brak adresu z DHCP")?;
         Ok(self.wifi.wifi().sta_netif().get_ip_info()?.ip)
     }
+
+    /// Nowa lista sieci (po zmianie ustawień); obowiązuje od następnego łączenia.
+    pub fn set_networks(&mut self, networks: Vec<WifiNetwork>) {
+        self.networks = networks;
+    }
 }

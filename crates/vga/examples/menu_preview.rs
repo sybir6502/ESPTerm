@@ -19,10 +19,7 @@ fn main() {
         .into_iter()
         .map(|(id, s)| match s {
             Ok(s) => {
-                let problem = matches!(
-                    s.transport,
-                    session::Transport::Telnet(_) | session::Transport::Ssh(_)
-                )
+                let problem = matches!(s.transport, session::Transport::Telnet(_))
                 .then(|| format!("łącze {} jeszcze nieobsługiwane", s.transport.kind_name()));
                 ui::Entry::new(&s, problem)
             }

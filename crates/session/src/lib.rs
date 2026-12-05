@@ -23,6 +23,6 @@ pub use config::{Config, KeyboardLayout, WifiNetwork};
 pub use model::{
     BluetoothRole, BluetoothSettings, DataBits, FlowControl, Parity, SerialSettings, Session,
     SshAuth, SshSettings, StopBits, TelnetSettings, TerminalSettings, Transport, ValidationError,
-    STANDARD_BAUD_RATES,
+    BAUD_RANGE, STANDARD_BAUD_RATES,
 };
 pub use store::{slugify, SessionEntry, Store, StoreError};

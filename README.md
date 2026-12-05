@@ -21,7 +21,7 @@ ESPTerm/
 │   ├── session/     model sesji, walidacja, zapis TOML na karcie SD
 │   ├── vga/         sterownik VGA w trybie tekstowym (I2S + DMA) i font 8×16
 │   ├── ps2/         klawiatura PS/2: odbiór ramek, układy PL/US/DE
-│   ├── ui/          ekrany terminala: menu wyboru sesji
+│   ├── ui/          ekrany terminala: menu sesji, edytory sesji i ustawień
 │   └── ssh/         klient SSH (biblioteka sunset), testowany na PC z serwerem w pamięci
 ├── firmware/        aplikacja dla ESP32 (esp-idf-svc, toolchain Xtensa)
 ├── examples/sdcard/ przykładowa zawartość karty SD
@@ -84,6 +84,30 @@ UART 115200 8N1. Sterowanie: strzałki i Enter, cyfry 1–9 od razu uruchamiają
 sesję. **F12** w trakcie sesji wraca do menu. Jeśli sesja zakończy się
 błędem, menu pokazuje jego opis. Sesja wskazana w `autostart` uruchamia się
 po 5 s, chyba że wciśniesz dowolny klawisz.
+
+### Edycja sesji i ustawień
+
+![Edytor sesji](docs/edytor.png)
+
+W menu:
+
+| Klawisz | Działanie |
+|---|---|
+| **E** | edycja wybranej sesji (na sesji wbudowanej: nowa sesja na jej wzór) |
+| **N** | nowa sesja |
+| **D** / Delete | usunięcie sesji (z potwierdzeniem: **T**) |
+| **U** | ustawienia: układ klawiatury, autostart, nazwa w sieci, sieci Wi-Fi |
+
+W edytorze: **↑↓** wybór pola, **←→** zmiana wartości z listy (np. typowe
+prędkości UART, parzystość, kodowanie), **Enter** albo dowolny znak zaczyna
+wpisywanie wartości (np. niestandardowej prędkości), **Del** czyści pole,
+**F2** zapisuje, **Esc** wychodzi (przy zmianach pyta: **T** zapisz, **N**
+porzuć). Błędne wartości są odrzucane od razu, a przy zapisie kursor
+przeskakuje do pola z błędem. Zmiany trafiają na kartę SD; zapis układa plik
+od nowa, więc giną z niego ręcznie dopisane komentarze.
+
+Z konsoli USB (`espflash monitor`) też da się edytować: F2 to `ESC O Q`,
+większość terminali wysyła to same.
 
 ## Karta SD
 
@@ -168,7 +192,7 @@ password = "haslo"
 | 1 | Sterownik VGA (I2S + DMA, 640×480, tryb tekstowy 80×30) i font 8×16 z polskimi znakami | ✅ stabilny obraz na płytce |
 | 1 | Klawiatura PS/2 z układami PL (programisty), US, DE | ⚠️ czeka na test na płytce |
 | 2 | Menu wyboru sesji | ⚠️ napisane, czeka na test na płytce |
-| 2 | Edycja sesji i ustawień w menu | ⏳ |
+| 2 | Edycja sesji i ustawień w menu | ⚠️ przetestowane na PC, czeka na test na płytce |
 | 3 | Wi-Fi i SSH (`sunset`): hasło, klucz, zapamiętywanie klucza serwera | ⚠️ klient przetestowany na PC, czeka na test na płytce |
 | 3 | Telnet | ⏳ |
 | 4 | Bluetooth SPP: klient (np. HC-05) i serwer (telefon, PC) | ⚠️ napisane, czeka na test na płytce |
