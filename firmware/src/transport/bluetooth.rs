@@ -15,7 +15,7 @@
 
 use super::Transport;
 use anyhow::{anyhow, bail, Context};
-use esp_idf_svc::bt::gap::{DiscoveryMode, EspGap, GapEvent, IOCapabilities};
+use esp_idf_svc::bt::gap::{DiscoveryMode, EspGap, GapEvent};
 use esp_idf_svc::bt::{BdAddr, BtClassic, BtDriver, BtStatus};
 use esp_idf_svc::hal::modem::Modem;
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
@@ -124,23 +124,34 @@ impl BtStack {
             BtDriver::new(modem, nvs).context("nie udało się uruchomić Bluetooth")?,
         ));
         let gap = EspGap::new(driver)?;
-        gap.subscribe(|e| {
-            if let GapEvent::AuthenticationCompleted {
+        gap.subscribe(|e| match e {
+            GapEvent::AuthenticationCompleted {
                 bd_addr,
                 status,
                 device_name,
-            } = e
-            {
+            } => {
                 if matches!(status, BtStatus::Success) {
                     log::info!("Bluetooth: sparowano z {device_name} ({bd_addr})");
                 } else {
                     log::warn!("Bluetooth: parowanie z {bd_addr} nieudane");
                 }
             }
+            // Terminal nie ma jak pokazać i potwierdzić kodu: zgadzamy się
+            // od razu (kod widać w logu i na drugim urządzeniu).
+            #[cfg(esp_idf_bt_ssp_enabled)]
+            GapEvent::PairingUserConfirmationRequest { bd_addr, number } => {
+                log::info!("Bluetooth: parowanie z {bd_addr}, kod {number:06}");
+                let mut raw: sys::esp_bd_addr_t = bd_addr.into();
+                unsafe { sys::esp_bt_gap_ssp_confirm_reply(raw.as_mut_ptr(), true) };
+            }
+            _ => {}
         })?;
-        // Parowanie bez potwierdzania na ekranie („just works”); urządzenia
-        // starszego typu (HC-05) dostają PIN ustawiony w sesji.
-        gap.set_ssp_io_cap(IOCapabilities::None)?;
+        // Bez SSP (opcja CONFIG_BT_SSP_ENABLED wyłączona w ESP-IDF) parowanie
+        // idzie zawsze przez PIN ustawiany w sesji (domyślnie 1234).
+        #[cfg(esp_idf_bt_ssp_enabled)]
+        gap.set_ssp_io_cap(esp_idf_svc::bt::gap::IOCapabilities::None)?;
+        #[cfg(not(esp_idf_bt_ssp_enabled))]
+        log::info!("Bluetooth: parowanie tylko przez PIN (SSP wyłączone)");
 
         let cfg = sys::esp_spp_cfg_t {
             mode: sys::esp_spp_mode_t_ESP_SPP_MODE_VFS,
