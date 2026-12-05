@@ -43,8 +43,8 @@ pub enum Error {
         expected: String,
         got: String,
     },
-    /// Serwer odrzucił wszystkie dostępne metody logowania.
-    AuthFailed,
+    /// Serwer odrzucił wszystkie dostępne metody logowania (opis: co i dlaczego).
+    AuthFailed(String),
     /// Nie udało się wczytać klucza prywatnego.
     BadKey(String),
     /// Sesja nie powstała w zadanym czasie.
@@ -63,7 +63,7 @@ impl fmt::Display for Error {
                 "klucz serwera się zmienił! zapamiętany {expected}, teraz {got}; \
                  jeśli to zamierzone, usuń host_key z pliku sesji"
             ),
-            Error::AuthFailed => write!(f, "logowanie odrzucone (zły użytkownik, hasło lub klucz)"),
+            Error::AuthFailed(why) => write!(f, "logowanie odrzucone: {why}"),
             Error::BadKey(e) => write!(f, "klucz prywatny: {e}"),
             Error::Timeout => write!(f, "serwer nie odpowiada"),
             Error::Closed(Some(code)) => write!(f, "połączenie zakończone (kod wyjścia {code})"),
@@ -83,7 +83,7 @@ impl From<io::Error> for Error {
 impl From<sunset::Error> for Error {
     fn from(e: sunset::Error) -> Self {
         match e {
-            sunset::Error::NoAuthMethods => Error::AuthFailed,
+            sunset::Error::NoAuthMethods => Error::AuthFailed(String::new()),
             e => Error::Protocol(e),
         }
     }
@@ -179,11 +179,37 @@ impl<S: Read + Write> Client<S> {
             if Instant::now() > deadline {
                 return Err(Error::Timeout);
             }
-            if !c.pump()? {
-                sleep(Duration::from_millis(2));
+            match c.pump() {
+                Ok(true) => {}
+                Ok(false) => sleep(Duration::from_millis(2)),
+                Err(Error::AuthFailed(_)) => return Err(Error::AuthFailed(c.auth_failure())),
+                Err(e) => return Err(e),
             }
         }
         Ok(c)
+    }
+
+    /// Opis nieudanego logowania na podstawie tego, co serwer pozwolił wypróbować.
+    fn auth_failure(&self) -> String {
+        let user = &self.opts.user;
+        if self.opts.key.is_some() {
+            if self.key_used {
+                format!(
+                    "serwer nie przyjął klucza dla użytkownika „{user}” \
+                     (czy klucz publiczny jest w ~/.ssh/authorized_keys?)"
+                )
+            } else {
+                "serwer nie pozwala logować się kluczem".into()
+            }
+        } else if self.password_used {
+            format!(
+                "serwer odrzucił hasło użytkownika „{user}” (albo taki użytkownik nie istnieje)"
+            )
+        } else {
+            "serwer nie pozwala logować się hasłem \
+             (PasswordAuthentication no w sshd_config?); użyj klucza"
+                .into()
+        }
     }
 
     /// Odcisk klucza serwera (`SHA256:...`).
@@ -448,6 +474,12 @@ impl<S: Read + Write> Client<S> {
             CliEvent::Password(r) => match (&self.opts.password, self.password_used) {
                 (Some(p), false) => {
                     self.password_used = true;
+                    // Tylko długość: pomaga wykryć problem z klawiaturą, nie zdradza hasła.
+                    log::info!(
+                        "SSH: wysyłam hasło użytkownika {} ({} znaków)",
+                        self.opts.user,
+                        p.chars().count()
+                    );
                     r.password(p)?
                 }
                 _ => r.skip()?,

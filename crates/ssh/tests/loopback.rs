@@ -53,7 +53,7 @@ fn spawn_server(cfg: ServerCfg) -> u16 {
                     ServEvent::Hostkeys(h) => h.hostkeys(&[&cfg.host_key]).unwrap(),
                     ServEvent::FirstAuth(mut a) => {
                         a.enable_password_auth(true).unwrap();
-                        a.enable_pubkey_auth(cfg.allowed_pubkey.is_some()).unwrap();
+                        a.enable_pubkey_auth(true).unwrap();
                         a.reject().unwrap();
                     }
                     ServEvent::PasswordAuth(a) => {
@@ -189,7 +189,29 @@ fn wrong_password_is_rejected() {
     });
     let mut o = options();
     o.password = Some("zle".into());
-    assert!(matches!(connect(port, o), Err(Error::AuthFailed)));
+    match connect(port, o) {
+        Err(Error::AuthFailed(why)) => {
+            assert!(why.contains("odrzucił hasło użytkownika „jan”"), "{why}")
+        }
+        Err(e) => panic!("{e}"),
+        Ok(_) => panic!("zalogowano złym hasłem"),
+    }
+}
+
+#[test]
+fn key_not_in_authorized_keys() {
+    let port = spawn_server(ServerCfg {
+        host_key: host_key(),
+        allowed_pubkey: None,
+    });
+    let mut o = options();
+    o.password = None;
+    o.key = Some(SignKey::generate(KeyType::Ed25519, None).unwrap());
+    match connect(port, o) {
+        Err(Error::AuthFailed(why)) => assert!(why.contains("authorized_keys"), "{why}"),
+        Err(e) => panic!("{e}"),
+        Ok(_) => panic!("zalogowano nieznanym kluczem"),
+    }
 }
 
 #[test]
