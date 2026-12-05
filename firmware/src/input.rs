@@ -73,7 +73,7 @@ impl Ps2Input {
         }
         let t = self.started.elapsed();
         if t >= self.next_report && t.as_secs() < 30 {
-            self.next_report += std::time::Duration::from_secs(5);
+            self.next_report = t + std::time::Duration::from_secs(5);
             let (edges, bytes, errors) = ps2::hw::stats();
             let lines = match ps2::hw::line_levels() {
                 Some((c, d)) => format!("zegar={} dane={}", c as u8, d as u8),
