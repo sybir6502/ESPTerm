@@ -2,6 +2,7 @@
 
 pub mod bluetooth;
 pub mod serial;
+pub mod ssh;
 
 /// Łącze, z którym rozmawia terminal.
 pub trait Transport {

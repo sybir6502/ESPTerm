@@ -21,7 +21,8 @@ ESPTerm/
 │   ├── session/     model sesji, walidacja, zapis TOML na karcie SD
 │   ├── vga/         sterownik VGA w trybie tekstowym (I2S + DMA) i font 8×16
 │   ├── ps2/         klawiatura PS/2: odbiór ramek, układy PL/US/DE
-│   └── ui/          ekrany terminala: menu wyboru sesji
+│   ├── ui/          ekrany terminala: menu wyboru sesji
+│   └── ssh/         klient SSH (biblioteka sunset), testowany na PC z serwerem w pamięci
 ├── firmware/        aplikacja dla ESP32 (esp-idf-svc, toolchain Xtensa)
 ├── examples/sdcard/ przykładowa zawartość karty SD
 ├── hardware/obudowa/ obudowa do druku 3D (OpenSCAD + STL)
@@ -121,8 +122,42 @@ Sesja Bluetooth ma dwa tryby (`role`):
 
 Pole `autostart` w `config.toml` (nazwa pliku sesji bez `.toml`) wybiera
 sesję uruchamianą automatycznie po 5 s od włączenia.
-Hasła SSH nie są zapisywane: albo klucz z katalogu `keys/`, albo hasło
-wpisywane przy połączeniu.
+
+### SSH
+
+```toml
+name = "Serwer domowy (SSH)"
+
+[transport]
+kind = "ssh"
+host = "192.168.1.10"         # adres IP albo nazwa (DNS)
+port = 22
+user = "admin"
+auth = { method = "password" } # albo { method = "key", file = "id_ed25519" }
+keepalive_secs = 60           # 0 = bez podtrzymywania
+# host_key = "SHA256:..."     # zapisywany automatycznie przy pierwszym połączeniu
+```
+
+Sieci Wi-Fi są w `config.toml` (próbowane po kolei; najpierw te, które widać):
+
+```toml
+[[wifi]]
+ssid = "MojaSiec"
+password = "haslo"
+```
+
+- **Hasło** nie jest zapisywane na karcie: terminal pyta o nie przy każdym
+  połączeniu (gwiazdki na ekranie, Esc anuluje).
+- **Klucz**: plik w formacie OpenSSH w katalogu `vga32term/keys/` na karcie,
+  bez hasła (Ed25519, ECDSA P-256 albo RSA). Nowy klucz:
+  `ssh-keygen -t ed25519 -N "" -f id_ed25519`, potem `id_ed25519.pub` dopisz
+  do `~/.ssh/authorized_keys` na serwerze. Klucz z hasłem zdejmiesz poleceniem
+  `ssh-keygen -p -N "" -f plik`.
+- **Klucz serwera**: przy pierwszym połączeniu jego odcisk trafia do pola
+  `host_key` w pliku sesji (plik jest zapisywany od nowa, więc znikają z niego
+  komentarze). Jeśli później serwer przedstawi inny klucz, połączenie zostanie
+  przerwane; gdy zmiana jest zamierzona (np. reinstalacja serwera), usuń
+  `host_key` z pliku.
 
 ## Stan i plan
 
@@ -134,7 +169,8 @@ wpisywane przy połączeniu.
 | 1 | Klawiatura PS/2 z układami PL (programisty), US, DE | ⚠️ czeka na test na płytce |
 | 2 | Menu wyboru sesji | ⚠️ napisane, czeka na test na płytce |
 | 2 | Edycja sesji i ustawień w menu | ⏳ |
-| 3 | Wi-Fi, telnet, SSH (`sunset`) | ⏳ |
+| 3 | Wi-Fi i SSH (`sunset`): hasło, klucz, zapamiętywanie klucza serwera | ⚠️ klient przetestowany na PC, czeka na test na płytce |
+| 3 | Telnet | ⏳ |
 | 4 | Bluetooth SPP: klient (np. HC-05) i serwer (telefon, PC) | ⚠️ napisane, czeka na test na płytce |
 
 Konsola USB (`espflash monitor`) działa równolegle z klawiaturą PS/2: wpisane
@@ -179,5 +215,7 @@ Dimitar Toshkov Zhekov) na licencji SIL Open Font License 1.1
   TTL 3,3 V trzeba dzielnika lub konwertera na linii TX. Wyjście TX to otwarty
   dren z podciągnięciem 22 kΩ, więc powyżej 115200 Bd dodaj w przejściówce
   podciągnięcie ok. 4,7 kΩ do 5 V.
-- Bluetooth Classic i Wi-Fi na raz zajmują dużo wewnętrznego RAM, dlatego
-  w danej chwili działa tylko jedno radio, zależnie od rodzaju sesji.
+- Bluetooth Classic i Wi-Fi dzielą jedno radio. Oba stosy startują dopiero
+  przy pierwszej sesji, która ich potrzebuje, i potem działają razem (ESP32
+  przełącza radio między nimi). Gdy zabraknie pamięci, zrestartuj płytkę przed
+  sesją SSH po sesji Bluetooth.

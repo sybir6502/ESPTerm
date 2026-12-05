@@ -17,7 +17,7 @@ use super::Transport;
 use anyhow::{anyhow, bail, Context};
 use esp_idf_svc::bt::gap::{DiscoveryMode, EspGap, GapEvent};
 use esp_idf_svc::bt::{BdAddr, BtClassic, BtDriver, BtStatus};
-use esp_idf_svc::hal::modem::Modem;
+use esp_idf_svc::hal::modem::BluetoothModem;
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
 use esp_idf_svc::sys::{self, esp, esp_spp_cb_event_t, esp_spp_cb_param_t};
 use session::{BluetoothRole, BluetoothSettings};
@@ -113,7 +113,7 @@ pub struct BtStack {
 
 impl BtStack {
     pub fn start(
-        modem: Modem<'static>,
+        modem: BluetoothModem<'static>,
         nvs: Option<EspDefaultNvsPartition>,
     ) -> anyhow::Result<Self> {
         let (tx, events) = channel();

@@ -5,5 +5,7 @@ kind = "ssh"
 host = "192.168.1.10"
 port = 22
 user = "admin"
-auth = { method = "key", file = "id_ed25519" }
+# Hasło wpisywane przy każdym połączeniu. Logowanie kluczem z katalogu keys/:
+# auth = { method = "key", file = "id_ed25519" }
+auth = { method = "password" }
 # host_key = "SHA256:..."   # zapisywany automatycznie przy pierwszym połączeniu

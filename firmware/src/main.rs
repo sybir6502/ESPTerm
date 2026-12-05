@@ -1,6 +1,6 @@
 //! Smart terminal na TTGO VGA32 v1.4.
 //!
-//! Karta SD → menu wyboru sesji → łącze (UART, Bluetooth) → emulator
+//! Karta SD → menu wyboru sesji → łącze (UART, Bluetooth, SSH) → emulator
 //! terminala → monitor VGA; klawiatura PS/2. F12 wraca do menu. Konsola USB
 //! działa równolegle jako dodatkowe wejście (i jako ekran zastępczy, gdy VGA
 //! się nie uruchomi).
@@ -10,15 +10,21 @@ mod display;
 mod input;
 mod sd;
 mod transport;
+mod wifi;
 
 use display::{Display, LogDisplay, VgaDisplay};
 use esp_idf_svc::hal::peripherals::Peripherals;
 use input::{ConsoleInput, Ps2Input};
 use log::{error, info, warn};
-use session::{Config, KeyboardLayout, SerialSettings, Session, Store, Transport as TransportCfg};
+use session::{
+    Config, KeyboardLayout, SerialSettings, Session, SshAuth, SshSettings, Store,
+    Transport as TransportCfg,
+};
 use term_core::{Key, KeyEncoder, Mods, Terminal};
 use transport::bluetooth::{BluetoothTransport, BtStack};
+use transport::ssh::{Credentials, SshTransport};
 use transport::{serial::SerialTransport, Transport};
+use wifi::Wifi;
 
 /// Tryb obrazu: 80×30 znaków.
 const TIMING: vga::Timing = vga::timing::VGA_640X480_60;
@@ -71,10 +77,17 @@ fn main() -> anyhow::Result<()> {
         console: ConsoleInput::new(),
     };
 
-    // Bluetooth startuje dopiero przy pierwszej sesji Bluetooth: stos zajmuje
-    // sporo RAM, a sesja szeregowa go nie potrzebuje.
-    let mut modem = Some(p.modem);
+    // Bluetooth i Wi-Fi startują dopiero przy pierwszej sesji, która ich
+    // potrzebuje: stosy zajmują sporo RAM, a sesja szeregowa ich nie używa.
+    // Radio jest wspólne; ESP32 przełącza je między Wi-Fi i Bluetooth.
+    let (wifi_modem, bt_modem) = p.modem.split();
+    let (mut wifi_modem, mut bt_modem) = (Some(wifi_modem), Some(bt_modem));
     let mut bt: Option<BtStack> = None;
+    let mut net: Option<Wifi> = None;
+    // NVS: klucze sparowanych urządzeń Bluetooth i kalibracja radia Wi-Fi.
+    let nvs = esp_idf_svc::nvs::EspDefaultNvsPartition::take()
+        .map_err(|e| warn!("brak NVS ({e}); parowanie nie zostanie zapamiętane"))
+        .ok();
 
     // UART2 na pinach SERIAL_TX/SERIAL_RX z board.rs (gniazdo PS/2 myszy).
     let mut uart = p.uart2;
@@ -112,9 +125,19 @@ fn main() -> anyhow::Result<()> {
                 s,
             )
             .and_then(|mut link| run_session(session, &mut term, &mut link, &mut ui)),
-            TransportCfg::Bluetooth(s) => start_bluetooth(&mut bt, &mut modem)
+            TransportCfg::Bluetooth(s) => start_bluetooth(&mut bt, &mut bt_modem, &nvs)
                 .and_then(|stack| BluetoothTransport::open(stack, s))
                 .and_then(|mut link| run_session(session, &mut term, &mut link, &mut ui)),
+            TransportCfg::Ssh(s) => {
+                let network = Net {
+                    wifi: &mut net,
+                    modem: &mut wifi_modem,
+                    nvs: &nvs,
+                    config: &config,
+                };
+                open_ssh(id, session, s, network, have_sd, &mut term, &mut ui)
+                    .and_then(|mut link| run_session(session, &mut term, &mut link, &mut ui))
+            }
             other => Err(anyhow::anyhow!(
                 "łącze {} jeszcze nieobsługiwane",
                 other.kind_name()
@@ -129,7 +152,10 @@ fn main() -> anyhow::Result<()> {
 
 /// Czy firmware umie już otworzyć takie łącze.
 fn supported(t: &TransportCfg) -> bool {
-    matches!(t, TransportCfg::Serial(_) | TransportCfg::Bluetooth(_))
+    matches!(
+        t,
+        TransportCfg::Serial(_) | TransportCfg::Bluetooth(_) | TransportCfg::Ssh(_)
+    )
 }
 
 /// Pokazuje menu i czeka, aż użytkownik (albo autostart) wybierze sesję.
@@ -208,19 +234,163 @@ fn choose_session(
 /// Uruchamia stos Bluetooth przy pierwszym użyciu.
 fn start_bluetooth<'a>(
     bt: &'a mut Option<BtStack>,
-    modem: &mut Option<esp_idf_svc::hal::modem::Modem<'static>>,
+    modem: &mut Option<esp_idf_svc::hal::modem::BluetoothModem<'static>>,
+    nvs: &Option<esp_idf_svc::nvs::EspDefaultNvsPartition>,
 ) -> anyhow::Result<&'a BtStack> {
     if bt.is_none() {
         let modem = modem
             .take()
             .ok_or_else(|| anyhow::anyhow!("Bluetooth nie uruchomił się wcześniej"))?;
-        // NVS przechowuje klucze sparowanych urządzeń.
-        let nvs = esp_idf_svc::nvs::EspDefaultNvsPartition::take()
-            .map_err(|e| warn!("brak NVS ({e}); parowanie nie zostanie zapamiętane"))
-            .ok();
-        *bt = Some(BtStack::start(modem, nvs)?);
+        *bt = Some(BtStack::start(modem, nvs.clone())?);
     }
     Ok(bt.as_ref().unwrap())
+}
+
+/// Stan sieci przekazywany do sesji SSH.
+struct Net<'a> {
+    wifi: &'a mut Option<Wifi>,
+    modem: &'a mut Option<esp_idf_svc::hal::modem::WifiModem<'static>>,
+    nvs: &'a Option<esp_idf_svc::nvs::EspDefaultNvsPartition>,
+    config: &'a Config,
+}
+
+/// Wi-Fi → hasło (jeśli trzeba) → TCP → SSH. Nowy klucz serwera zapisuje
+/// w pliku sesji (TOFU).
+fn open_ssh(
+    id: &str,
+    session: &Session,
+    s: &SshSettings,
+    net: Net,
+    have_sd: bool,
+    term: &mut Terminal,
+    ui: &mut Ui,
+) -> anyhow::Result<SshTransport> {
+    use anyhow::anyhow;
+    let store = have_sd.then(|| Store::new(sd::CONFIG_DIR));
+    // Klucz najpierw: błąd w pliku widać od razu, bez czekania na sieć.
+    let key = match &store {
+        Some(store) => transport::ssh::load_key(store, &s.auth)?,
+        None if matches!(s.auth, SshAuth::Key { .. }) => {
+            return Err(anyhow!("logowanie kluczem wymaga karty SD"))
+        }
+        None => None,
+    };
+
+    if net.wifi.is_none() {
+        let modem = net
+            .modem
+            .take()
+            .ok_or_else(|| anyhow!("Wi-Fi nie uruchomiło się wcześniej; zrestartuj urządzenie"))?;
+        notice(term, "Wi-Fi: uruchamiam…");
+        ui.display.render(term);
+        *net.wifi = Some(Wifi::start(
+            modem,
+            net.nvs.clone(),
+            net.config.wifi.clone(),
+            &net.config.hostname,
+        )?);
+    }
+    let wifi = net.wifi.as_mut().unwrap();
+    wifi.ensure_connected(&mut |t: &str| {
+        notice(term, t);
+        ui.display.render(term);
+    })?;
+
+    let credentials = match key {
+        Some(k) => Credentials::Key(k),
+        None => {
+            let prompt = format!("Hasło dla {}@{}: ", s.user, s.host);
+            match ask_password(ui, term, &prompt) {
+                Some(p) => Credentials::Password(p),
+                None => return Err(anyhow!("anulowano logowanie")),
+            }
+        }
+    };
+    let t = &session.terminal;
+    let mut link = SshTransport::open(
+        s,
+        &t.term_type,
+        TIMING.cols() as u32,
+        TIMING.rows() as u32,
+        credentials,
+        &mut |text: &str| {
+            notice(term, text);
+            ui.display.render(term);
+        },
+    )?;
+
+    if let Some(fp) = link.new_host_key() {
+        let mut updated = session.clone();
+        if let TransportCfg::Ssh(x) = &mut updated.transport {
+            x.host_key = Some(fp.clone());
+        }
+        let saved = match &store {
+            Some(store) if !id.is_empty() => store.save_session(Some(id), &updated).map(|_| ()),
+            _ => Ok(()),
+        };
+        link.add_status(match saved {
+            Ok(()) => format!("Nowy serwer, zapamiętano jego klucz: {fp}"),
+            Err(e) => format!("Nowy serwer, klucz {fp} (nie zapisano: {e})"),
+        });
+    }
+    Ok(link)
+}
+
+/// Pyta o hasło na ekranie (znaki jako `*`). `None` = Esc albo F12.
+fn ask_password(ui: &mut Ui, term: &mut Terminal, prompt: &str) -> Option<String> {
+    use std::time::Duration;
+    term.reset_view();
+    let enc = term.encoding();
+    term.set_encoding(term_core::Encoding::Utf8);
+    term.feed(format!("\r\n\x1b[0;1;33m{prompt}\x1b[0m").as_bytes());
+    let mut console = ui::ConsoleKeys::new();
+    let (mut keys, mut bytes) = (Vec::new(), Vec::new());
+    let mut password = String::new();
+    let result = loop {
+        keys.clear();
+        if let Some(kb) = ui.keyboard.as_mut() {
+            kb.poll(&mut keys);
+        }
+        bytes.clear();
+        ui.console.poll(&mut bytes);
+        let pressed: Vec<Key> = keys
+            .iter()
+            .map(|k| k.key)
+            .chain(bytes.iter().filter_map(|&b| console.push(b)))
+            .collect();
+        let mut done = None;
+        for key in pressed {
+            match key {
+                Key::Enter => {
+                    done = Some(Some(std::mem::take(&mut password)));
+                    break;
+                }
+                Key::Escape | Key::F(12) => {
+                    done = Some(None);
+                    break;
+                }
+                Key::Backspace => {
+                    if password.pop().is_some() {
+                        term.feed(b"\x08 \x08");
+                    }
+                }
+                Key::Char(c) => {
+                    password.push(c);
+                    term.feed(b"*");
+                }
+                _ => {}
+            }
+        }
+        if let Some(r) = done {
+            break r;
+        }
+        ui.display.render(term);
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    term.feed(b"\r\n");
+    term.set_encoding(enc);
+    ui.display.render(term);
+    result
 }
 
 fn layout(l: KeyboardLayout) -> ps2::Layout {

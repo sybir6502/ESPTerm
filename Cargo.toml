@@ -3,7 +3,7 @@
 # dlatego jest wyłączone z tego workspace.
 [workspace]
 resolver = "2"
-members = ["crates/term-core", "crates/session", "crates/vga", "crates/ps2", "crates/ui"]
+members = ["crates/term-core", "crates/session", "crates/vga", "crates/ps2", "crates/ui", "crates/ssh"]
 exclude = ["firmware"]
 
 [workspace.package]

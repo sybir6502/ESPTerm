@@ -35,6 +35,7 @@ session = { path = "../crates/session" }
 vga = { path = "../crates/vga", features = ["hw"] }
 ps2 = { path = "../crates/ps2", features = ["hw"] }
 ui = { path = "../crates/ui" }
+ssh = { path = "../crates/ssh" }
 
 [build-dependencies]
 embuild = "0.33"

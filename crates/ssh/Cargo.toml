@@ -1,0 +1,16 @@
+[package]
+name = "ssh"
+version = "0.1.0"
+description = "Klient SSH terminala (nad biblioteką sunset), niezależny od sprzętu"
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+log = "0.4"
+sunset = { version = "0.6", default-features = false, features = ["std", "openssh-key", "rsa", "ecdsa256"] }
+ssh-key = { version = "0.7.0-rc.11", default-features = false, features = ["alloc"] }
+heapless = "0.9"
+
+[dev-dependencies]
+sunset = { version = "0.6", default-features = false, features = ["std", "openssh-key", "rsa", "ecdsa256"] }
+ssh-key = { version = "0.7.0-rc.11", default-features = false, features = ["alloc", "ed25519"] }
