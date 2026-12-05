@@ -4,7 +4,6 @@ use super::Transport;
 use anyhow::Context;
 use esp_idf_svc::hal::delay::TickType;
 use esp_idf_svc::hal::gpio::{AnyIOPin, InputPin, OutputPin};
-use esp_idf_svc::hal::peripheral::Peripheral;
 use esp_idf_svc::hal::uart::{config, Uart, UartDriver};
 use esp_idf_svc::hal::units::Hertz;
 use session::{DataBits, FlowControl, Parity, SerialSettings, StopBits};
@@ -16,9 +15,9 @@ pub struct SerialTransport<'d> {
 
 impl<'d> SerialTransport<'d> {
     pub fn open(
-        uart: impl Peripheral<P = impl Uart> + 'd,
-        tx: impl Peripheral<P = impl OutputPin> + 'd,
-        rx: impl Peripheral<P = impl InputPin> + 'd,
+        uart: impl Uart + 'd,
+        tx: impl OutputPin + 'd,
+        rx: impl InputPin + 'd,
         s: &SerialSettings,
     ) -> anyhow::Result<Self> {
         let cfg = config::Config::default()

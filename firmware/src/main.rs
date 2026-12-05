@@ -11,7 +11,7 @@ mod sd;
 mod transport;
 
 use display::{Display, LogDisplay, VgaDisplay};
-use esp_idf_svc::hal::prelude::Peripherals;
+use esp_idf_svc::hal::peripherals::Peripherals;
 use input::{ConsoleInput, Ps2Input};
 use log::{error, info, warn};
 use session::{Config, KeyboardLayout, SerialSettings, Session, Store, Transport as TransportCfg};
@@ -76,8 +76,15 @@ fn main() -> anyhow::Result<()> {
     loop {
         let mut term = new_terminal(&session);
         let result = match &session.transport {
-            TransportCfg::Serial(s) => SerialTransport::open(&mut uart, &mut tx, &mut rx, s)
-                .and_then(|mut link| run_session(&session, &mut term, &mut link, &mut ui)),
+            // SAFETY: sterownik UART z poprzedniej sesji został już zwolniony
+            // (nie przez mem::forget), więc peryferia można pożyczyć ponownie.
+            TransportCfg::Serial(s) => SerialTransport::open(
+                unsafe { uart.reborrow() },
+                unsafe { tx.reborrow() },
+                unsafe { rx.reborrow() },
+                s,
+            )
+            .and_then(|mut link| run_session(&session, &mut term, &mut link, &mut ui)),
             other => Err(anyhow::anyhow!(
                 "łącze {} jeszcze nie zaimplementowane",
                 other.kind_name()

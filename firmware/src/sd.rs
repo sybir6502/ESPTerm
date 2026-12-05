@@ -2,10 +2,9 @@
 
 use esp_idf_svc::fs::fatfs::Fatfs;
 use esp_idf_svc::hal::gpio::{AnyIOPin, InputPin, OutputPin};
-use esp_idf_svc::hal::peripheral::Peripheral;
+use esp_idf_svc::hal::sd::{spi::SdSpiHostDriver, SdCardConfiguration, SdCardDriver};
 use esp_idf_svc::hal::spi::{config::DriverConfig, Dma, SpiAnyPins, SpiDriver};
 use esp_idf_svc::io::vfs::MountedFatfs;
-use esp_idf_svc::sd::{spi::SdSpiHostDriver, SdCardConfiguration, SdCardDriver};
 
 pub const MOUNT_POINT: &str = "/sdcard";
 /// Katalog z konfiguracją terminala na karcie.
@@ -13,11 +12,11 @@ pub const CONFIG_DIR: &str = "/sdcard/vga32term";
 
 /// Montuje kartę. Zwrócony obiekt trzeba trzymać: jego zwolnienie odmontowuje kartę.
 pub fn mount(
-    spi: impl Peripheral<P = impl SpiAnyPins> + 'static,
-    sclk: impl Peripheral<P = impl OutputPin> + 'static,
-    mosi: impl Peripheral<P = impl OutputPin> + 'static,
-    miso: impl Peripheral<P = impl InputPin> + 'static,
-    cs: impl Peripheral<P = impl OutputPin> + 'static,
+    spi: impl SpiAnyPins + 'static,
+    sclk: impl OutputPin + 'static,
+    mosi: impl OutputPin + 'static,
+    miso: impl InputPin + 'static,
+    cs: impl OutputPin + 'static,
 ) -> anyhow::Result<impl Sized> {
     let spi = SpiDriver::new(
         spi,

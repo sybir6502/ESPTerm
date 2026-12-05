@@ -24,7 +24,7 @@ impl VgaDisplay {
         // Przerwanie trafia na rdzeń, który woła `start`, więc robimy to
         // z krótkiego wątku przypiętego do rdzenia 1.
         ThreadSpawnConfiguration {
-            name: Some(b"vga-init\0"),
+            name: Some(c"vga-init"),
             pin_to_core: Some(Core::Core1),
             ..Default::default()
         }
