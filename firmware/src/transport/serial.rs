@@ -68,9 +68,11 @@ impl Transport for SerialTransport<'_> {
         match self.uart.read(buf, ticks) {
             Ok(n) => Ok(n),
             // Brak danych w zadanym czasie to normalna sytuacja, nie błąd łącza.
-            Err(e) if e.code() == esp_idf_svc::sys::ESP_ERR_TIMEOUT as esp_idf_svc::sys::esp_err_t => {
+            Err(e)
+                if e.code() == esp_idf_svc::sys::ESP_ERR_TIMEOUT as esp_idf_svc::sys::esp_err_t =>
+            {
                 Ok(0)
-            },
+            }
             Err(e) => Err(e.into()),
         }
     }
