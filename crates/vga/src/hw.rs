@@ -10,9 +10,10 @@
 //! przerwanie klawiatury PS/2 (rdzeń 0) nie opóźniały rysowania.
 
 use crate::dma::{self, EofAction, Segment, RING_LINES};
-use crate::render::render_line;
+use crate::render::{render_line_cached, RowCache};
 use crate::screen::Screen;
 use crate::timing::Timing;
+use core::cell::UnsafeCell;
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering::Relaxed};
 
@@ -117,6 +118,9 @@ struct IsrState {
     descs_addr: u32,
     /// Pierwsza linia bieżącej ramki, której jeszcze nie narysowano.
     next_line: AtomicUsize,
+    /// Dane bieżącego wiersza tekstu; używa ich tylko przerwanie (i test
+    /// szybkości przed jego włączeniem).
+    cache: UnsafeCell<RowCache>,
 }
 
 /// Liczba przerwań, które przyszły za późno (DMA wysłało nieaktualne linie).
@@ -334,6 +338,7 @@ pub unsafe fn start(timing: Timing, pins: &Pins, screen: &'static Screen) -> Res
         words_per_line: width / 4,
         descs_addr: descs as usize as u32,
         next_line: AtomicUsize::new(timing.v_visible as usize),
+        cache: UnsafeCell::new(RowCache::new()),
     }));
     // Test szybkości: cała ramka narysowana zwykłym wywołaniem (DMA jeszcze
     // nie działa, pierścień i tak zostanie nadpisany).
@@ -377,12 +382,13 @@ pub unsafe fn start(timing: Timing, pins: &Pins, screen: &'static Screen) -> Res
 #[link_section = ".iram1.espterm_vga_render"]
 #[inline(never)]
 unsafe fn render_lines(st: &IsrState, from: usize, upto: usize) {
+    let cache = &mut *st.cache.get();
     for y in from..upto {
         let line = core::slice::from_raw_parts_mut(
             st.ring.add((y % RING_LINES) * st.words_per_line),
             st.words_per_line,
         );
-        render_line(st.screen, y, st.sync_idle, line);
+        render_line_cached(st.screen, y, st.sync_idle, line, cache);
     }
 }
 
