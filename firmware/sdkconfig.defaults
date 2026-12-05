@@ -26,3 +26,9 @@ CONFIG_ESP_COEX_SW_COEXIST_ENABLE=y
 # --- Karta SD: długie nazwy plików ---
 CONFIG_FATFS_LFN_HEAP=y
 CONFIG_FATFS_MAX_LFN=255
+
+# --- Bluetooth: parowanie SSP i pamięć ---
+CONFIG_BT_SSP_ENABLED=y
+# Bufory Bluedroid w PSRAM, żeby zostało wewnętrznego RAM na VGA i DMA.
+CONFIG_BT_ALLOCATION_FROM_SPIRAM_FIRST=y
+CONFIG_BT_BLE_DYNAMIC_ENV_MEMORY=y

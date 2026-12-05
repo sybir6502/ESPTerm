@@ -1,0 +1,12 @@
+# Terminal widoczny jako port szeregowy Bluetooth: połącz się z nim
+# z telefonu (np. aplikacja „Serial Bluetooth Terminal”) albo z komputera.
+name = "Bluetooth: serwer ESPTerm"
+
+[terminal]
+implicit_cr = true
+enter = "cr-lf"
+
+[transport]
+kind = "bluetooth"
+role = "server"
+device_name = "ESPTerm"

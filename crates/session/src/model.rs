@@ -214,7 +214,7 @@ impl Default for BluetoothSettings {
         BluetoothSettings {
             role: BluetoothRole::Client,
             address: None,
-            device_name: "VGA32-Term".into(),
+            device_name: "ESPTerm".into(),
             pin: None,
         }
     }

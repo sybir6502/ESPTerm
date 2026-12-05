@@ -100,6 +100,16 @@ flow = "none"                 # none | rts-cts | xon-xoff
 ```
 
 Pozostałe przykłady (SSH, Bluetooth, starsze kodowania) są w `examples/sdcard`.
+
+Sesja Bluetooth ma dwa tryby (`role`):
+
+- `client`: terminal łączy się z urządzeniem o adresie `address`, np. z modułem
+  HC-05 wbudowanym w urządzenie; `pin` to PIN parowania (domyślnie `1234`);
+- `server`: terminal jest widoczny jako port szeregowy o nazwie `device_name`
+  i czeka, aż połączy się z nim telefon albo komputer.
+
+Bez pola `autostart` w `config.toml` terminal uruchamia pierwszą sesję
+(alfabetycznie po nazwie), którą umie otworzyć.
 Hasła SSH nie są zapisywane: albo klucz z katalogu `keys/`, albo hasło
 wpisywane przy połączeniu.
 
@@ -113,7 +123,7 @@ wpisywane przy połączeniu.
 | 1 | Klawiatura PS/2 z układami PL (programisty), US, DE | ⚠️ jw. |
 | 2 | Menu konfiguracyjne (ratatui) i edycja sesji | ⏳ |
 | 3 | Wi-Fi, telnet, SSH (`sunset`) | ⏳ |
-| 4 | Bluetooth SPP | ⏳ |
+| 4 | Bluetooth SPP: klient (np. HC-05) i serwer (telefon, PC) | ⚠️ napisane, czeka na test na płytce |
 
 Konsola USB (`espflash monitor`) działa równolegle z klawiaturą PS/2: wpisane
 w niej znaki też idą na łącze. Gdy sterownik VGA się nie uruchomi, zmienione

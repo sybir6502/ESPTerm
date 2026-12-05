@@ -16,6 +16,7 @@ use input::{ConsoleInput, Ps2Input};
 use log::{error, info, warn};
 use session::{Config, KeyboardLayout, SerialSettings, Session, Store, Transport as TransportCfg};
 use term_core::{Key, KeyEncoder, Mods, Terminal};
+use transport::bluetooth::{BluetoothTransport, BtStack};
 use transport::{serial::SerialTransport, Transport};
 
 /// Tryb obrazu: 80×30 znaków.
@@ -69,12 +70,19 @@ fn main() -> anyhow::Result<()> {
         console: ConsoleInput::new(),
     };
 
+    // Bluetooth startuje dopiero przy pierwszej sesji Bluetooth: stos zajmuje
+    // sporo RAM, a sesja szeregowa go nie potrzebuje.
+    let mut modem = Some(p.modem);
+    let mut bt: Option<BtStack> = None;
+
     // UART2 na pinach SERIAL_TX/SERIAL_RX z board.rs (gniazdo PS/2 myszy).
     let mut uart = p.uart2;
     let (mut tx, mut rx) = (pins.gpio26, pins.gpio27);
 
     loop {
         let mut term = new_terminal(&session);
+        notice(&mut term, &format!("Otwieram łącze: {}", session.name));
+        ui.display.render(&mut term);
         let result = match &session.transport {
             // SAFETY: sterownik UART z poprzedniej sesji został już zwolniony
             // (nie przez mem::forget), więc peryferia można pożyczyć ponownie.
@@ -85,6 +93,9 @@ fn main() -> anyhow::Result<()> {
                 s,
             )
             .and_then(|mut link| run_session(&session, &mut term, &mut link, &mut ui)),
+            TransportCfg::Bluetooth(s) => start_bluetooth(&mut bt, &mut modem)
+                .and_then(|stack| BluetoothTransport::open(stack, s))
+                .and_then(|mut link| run_session(&session, &mut term, &mut link, &mut ui)),
             other => Err(anyhow::anyhow!(
                 "łącze {} jeszcze nie zaimplementowane",
                 other.kind_name()
@@ -98,6 +109,24 @@ fn main() -> anyhow::Result<()> {
         // Na razie po prostu ponawiamy; docelowo powrót do menu sesji.
         std::thread::sleep(std::time::Duration::from_secs(3));
     }
+}
+
+/// Uruchamia stos Bluetooth przy pierwszym użyciu.
+fn start_bluetooth<'a>(
+    bt: &'a mut Option<BtStack>,
+    modem: &mut Option<esp_idf_svc::hal::modem::Modem<'static>>,
+) -> anyhow::Result<&'a BtStack> {
+    if bt.is_none() {
+        let modem = modem
+            .take()
+            .ok_or_else(|| anyhow::anyhow!("Bluetooth nie uruchomił się wcześniej"))?;
+        // NVS przechowuje klucze sparowanych urządzeń.
+        let nvs = esp_idf_svc::nvs::EspDefaultNvsPartition::take()
+            .map_err(|e| warn!("brak NVS ({e}); parowanie nie zostanie zapamiętane"))
+            .ok();
+        *bt = Some(BtStack::start(modem, nvs)?);
+    }
+    Ok(bt.as_ref().unwrap())
 }
 
 fn layout(l: KeyboardLayout) -> ps2::Layout {
@@ -157,7 +186,14 @@ fn load_settings(have_sd: bool) -> (Config, Session) {
             for (id, s) in list {
                 match s {
                     // Bez `autostart` wybieramy pierwszą sesję, którą umiemy otworzyć.
-                    Ok(s) if matches!(s.transport, TransportCfg::Serial(_)) => return (config, s),
+                    Ok(s)
+                        if matches!(
+                            s.transport,
+                            TransportCfg::Serial(_) | TransportCfg::Bluetooth(_)
+                        ) =>
+                    {
+                        return (config, s)
+                    }
                     Ok(s) => info!(
                         "sesja {id}: łącze {} jeszcze nieobsługiwane, pomijam",
                         s.transport.kind_name()
@@ -225,6 +261,9 @@ fn run_session(
             link.write_all(&tx)?;
         }
 
+        if let Some(status) = link.take_status() {
+            notice(term, &status);
+        }
         ui.display.render(term);
         if term.take_bell() {
             // TODO: krótki dźwięk na GPIO25 (board::AUDIO_OUT).

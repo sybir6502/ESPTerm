@@ -1,5 +1,6 @@
 //! Wspólny interfejs łącza: UART, Bluetooth SPP, telnet, SSH.
 
+pub mod bluetooth;
 pub mod serial;
 
 /// Łącze, z którym rozmawia terminal.
@@ -13,4 +14,9 @@ pub trait Transport {
 
     /// Krótki opis do paska stanu, np. „UART 115200 8N1”.
     fn describe(&self) -> String;
+
+    /// Zmiana stanu łącza do pokazania na ekranie (np. „połączono z …”).
+    fn take_status(&mut self) -> Option<String> {
+        None
+    }
 }
