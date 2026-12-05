@@ -101,6 +101,9 @@ def main():
     out.append("];")
     out.append("")
     out.append("/// Bitmapy: 16 bajtów na glif, bit 7 = lewy piksel.")
+    # Na ESP32 bitmapy idą do wewnętrznego RAM: czyta je przerwanie VGA
+    # przy każdej linii, a odczyt z flasha przez cache jest za wolny.
+    out.append('#[cfg_attr(feature = "hw", link_section = ".dram1.espterm_glyphs")]')
     out.append(f"pub static GLYPHS: [u8; {len(order) * H}] = [")
     for c in order:
         out.append("    " + " ".join("0x%02X," % b for b in glyphs[c]) + f" // U+{c:04X}")

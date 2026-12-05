@@ -346,6 +346,11 @@ pub unsafe fn start(timing: Timing, pins: &Pins, screen: &'static Screen) -> Res
 }
 
 /// Przerwanie: dorysowuje brakujące linie do pierścienia.
+///
+/// Kod jest w IRAM, a dane, które czyta (font, maski, komórki ekranu,
+/// pierścień), w wewnętrznym RAM: chybienia cache flasha i PSRAM
+/// kosztowały kilka µs na znak, a linię trzeba narysować w 32 µs.
+#[link_section = ".iram1.espterm_vga_isr"]
 unsafe extern "C" fn isr(arg: *mut c_void) {
     let t0 = ffi::esp_timer_get_time();
     let st = &*(arg as *const IsrState);

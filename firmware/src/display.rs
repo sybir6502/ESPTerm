@@ -39,7 +39,15 @@ impl VgaDisplay {
         let clock = result
             .map_err(|_| anyhow::anyhow!("VGA: wątek startowy zakończył się paniką"))?
             .map_err(|e| anyhow::anyhow!("VGA: {e:?}"))?;
-        log::info!("VGA {} uruchomione, zegar pikseli {clock} Hz", timing.name);
+        extern "C" {
+            /// Funkcja ROM: bieżące taktowanie CPU w MHz.
+            fn ets_get_cpu_frequency() -> u32;
+        }
+        log::info!(
+            "VGA {} uruchomione, zegar pikseli {clock} Hz, CPU {} MHz",
+            timing.name,
+            unsafe { ets_get_cpu_frequency() }
+        );
         Ok(VgaDisplay {
             screen,
             stats: vga::hw::stats(),

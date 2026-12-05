@@ -10,7 +10,8 @@ use crate::font::{glyph_row, GLYPH_H, GLYPH_W};
 use crate::screen::{self, CursorShape, Screen, BLINK, STRIKE, UNDERLINE};
 
 /// Maski dla 4 pikseli (bit 3 = lewy piksel) z uwzględnieniem kolejności bajtów I2S.
-const NIBBLE_MASK: [u32; 16] = {
+#[cfg_attr(feature = "hw", link_section = ".dram1.espterm_nibble_mask")]
+static NIBBLE_MASK: [u32; 16] = {
     let mut t = [0u32; 16];
     let mut n = 0;
     while n < 16 {

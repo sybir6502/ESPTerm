@@ -97,9 +97,11 @@ impl Screen {
         )
     }
 
+    #[inline(always)]
     pub fn cols(&self) -> usize {
         self.cols
     }
+    #[inline(always)]
     pub fn rows(&self) -> usize {
         self.rows
     }
@@ -109,14 +111,17 @@ impl Screen {
         self.cells[row * self.cols + col].load(Relaxed)
     }
 
+    #[inline(always)]
     pub fn frame(&self) -> u32 {
         self.frame.load(Relaxed)
     }
     /// Zwiększa licznik ramek (wywołuje przerwanie na końcu ramki).
+    #[inline(always)]
     pub fn next_frame(&self) {
         self.frame.fetch_add(1, Relaxed);
     }
 
+    #[inline(always)]
     pub(crate) fn cursor(&self) -> Option<Cursor> {
         let v = self.cursor.load(Relaxed);
         (v & CUR_VISIBLE != 0).then_some(Cursor {

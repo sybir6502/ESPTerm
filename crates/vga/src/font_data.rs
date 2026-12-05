@@ -65,6 +65,7 @@ pub static EXTRA_CODEPOINTS: [u32; 619] = [
 ];
 
 /// Bitmapy: 16 bajtów na glif, bit 7 = lewy piksel.
+#[cfg_attr(feature = "hw", link_section = ".dram1.espterm_glyphs")]
 pub static GLYPHS: [u8; 11424] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, // U+0020
