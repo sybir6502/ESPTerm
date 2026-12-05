@@ -19,7 +19,9 @@ pub struct LogDisplay {
 
 impl LogDisplay {
     pub fn new() -> Self {
-        LogDisplay { last: Instant::now() }
+        LogDisplay {
+            last: Instant::now(),
+        }
     }
 }
 

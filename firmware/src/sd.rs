@@ -19,7 +19,13 @@ pub fn mount(
     miso: impl Peripheral<P = impl InputPin> + 'static,
     cs: impl Peripheral<P = impl OutputPin> + 'static,
 ) -> anyhow::Result<impl Sized> {
-    let spi = SpiDriver::new(spi, sclk, mosi, Some(miso), &DriverConfig::default().dma(Dma::Auto(4096)))?;
+    let spi = SpiDriver::new(
+        spi,
+        sclk,
+        mosi,
+        Some(miso),
+        &DriverConfig::default().dma(Dma::Auto(4096)),
+    )?;
     let host = SdSpiHostDriver::new(
         spi,
         Some(cs),

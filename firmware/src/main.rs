@@ -47,7 +47,10 @@ fn main() -> anyhow::Result<()> {
         let result = match &session.transport {
             TransportCfg::Serial(s) => SerialTransport::open(&mut uart, &mut tx, &mut rx, s)
                 .and_then(|mut link| run_session(&session, &mut link)),
-            other => Err(anyhow::anyhow!("łącze {} jeszcze nie zaimplementowane", other.kind_name())),
+            other => Err(anyhow::anyhow!(
+                "łącze {} jeszcze nie zaimplementowane",
+                other.kind_name()
+            )),
         };
         if let Err(e) = result {
             error!("sesja zakończona błędem: {e:#}");
@@ -107,7 +110,11 @@ fn run_session(session: &Session, link: &mut dyn Transport) -> anyhow::Result<()
     term.set_encoding(t.encoding);
     term.set_implicit_cr(t.implicit_cr);
     // Docelowo zamienia klawisze PS/2 na bajty; teraz konsola wysyła gotowe bajty.
-    let _keys = KeyEncoder { encoding: t.encoding, backspace: t.backspace, enter: t.enter };
+    let _keys = KeyEncoder {
+        encoding: t.encoding,
+        backspace: t.backspace,
+        enter: t.enter,
+    };
     let mut display = LogDisplay::new();
     let mut input = input::ConsoleInput::new();
     info!("połączono: {}", link.describe());

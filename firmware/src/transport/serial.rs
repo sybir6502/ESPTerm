@@ -42,7 +42,10 @@ impl<'d> SerialTransport<'d> {
         if s.flow != FlowControl::None {
             // RTS/CTS wymaga dwóch wolnych pinów (zob. board.rs); XON/XOFF
             // dojdzie razem z obsługą przez uart_set_sw_flow_ctrl.
-            log::warn!("kontrola przepływu {:?} nie jest jeszcze obsługiwana", s.flow);
+            log::warn!(
+                "kontrola przepływu {:?} nie jest jeszcze obsługiwana",
+                s.flow
+            );
         }
         let uart = UartDriver::new(
             uart,
@@ -53,7 +56,10 @@ impl<'d> SerialTransport<'d> {
             &cfg,
         )
         .context("nie udało się otworzyć UART")?;
-        Ok(SerialTransport { uart, summary: format!("UART {}", s.summary()) })
+        Ok(SerialTransport {
+            uart,
+            summary: format!("UART {}", s.summary()),
+        })
     }
 }
 
