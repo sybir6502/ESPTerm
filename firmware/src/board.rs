@@ -5,12 +5,20 @@
 
 #![allow(dead_code)]
 
-// VGA: 2 bity na kanał (64 kolory) i synchronizacja.
+// VGA: 2 bity na kanał (64 kolory) i synchronizacja. Kolory jako [LSB, MSB].
 pub const VGA_RED: [u8; 2] = [21, 22];
 pub const VGA_GREEN: [u8; 2] = [18, 19];
 pub const VGA_BLUE: [u8; 2] = [4, 5];
 pub const VGA_HSYNC: u8 = 23;
 pub const VGA_VSYNC: u8 = 15;
+
+pub const VGA_PINS: vga::hw::Pins = vga::hw::Pins {
+    red: VGA_RED,
+    green: VGA_GREEN,
+    blue: VGA_BLUE,
+    hsync: VGA_HSYNC,
+    vsync: VGA_VSYNC,
+};
 
 // PS/2: port 0 (klawiatura) i port 1 (mysz).
 pub const PS2_KBD_CLK: u8 = 33;

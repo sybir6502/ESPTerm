@@ -18,7 +18,9 @@ Docelowe funkcje:
 vga32-term/
 ├── crates/
 │   ├── term-core/   emulator VT100/xterm, no_std + alloc, testowany na PC
-│   └── session/     model sesji, walidacja, zapis TOML na karcie SD
+│   ├── session/     model sesji, walidacja, zapis TOML na karcie SD
+│   ├── vga/         sterownik VGA w trybie tekstowym (I2S + DMA) i font 8×16
+│   └── ps2/         klawiatura PS/2: odbiór ramek, układy PL/US/DE
 ├── firmware/        aplikacja dla ESP32 (esp-idf-svc, toolchain Xtensa)
 ├── examples/sdcard/ przykładowa zawartość karty SD
 └── scripts/         generatory tabel (strony kodowe)
@@ -32,6 +34,21 @@ Firmware tylko łączy go ze sprzętem.
 ```bash
 cargo test
 ```
+
+Kod sprzętowy (rejestry I2S, przerwania) da się na PC tylko sprawdzić
+kompilatorem:
+
+```bash
+cargo check -p vga -p ps2 --features vga/hw,ps2/hw
+```
+
+Podgląd ekranu renderowany tą samą funkcją, której używa przerwanie VGA:
+
+```bash
+cargo run -p vga --example preview -- podglad.ppm
+```
+
+![Podgląd ekranu](docs/podglad-ekranu.png)
 
 ## Budowanie firmware
 
@@ -91,15 +108,36 @@ wpisywane przy połączeniu.
 |---|---|---|
 | 0 | Emulator VT100/xterm, UTF-8 i strony kodowe, kodowanie klawiszy, format sesji, zapis na SD | ✅ gotowe i przetestowane na PC |
 | 0 | Szkielet firmware: montowanie SD, wybór sesji, UART, pętla sesji | ⚠️ napisane, jeszcze nie skompilowane |
-| 1 | Sterownik VGA (I2S + DMA, 640×480, tryb tekstowy 80×30) i font 8×16 z polskimi znakami | ⏳ następny |
-| 1 | Klawiatura PS/2 z układem PL | ⏳ |
+| 1 | Sterownik VGA (I2S + DMA, 640×480, tryb tekstowy 80×30) i font 8×16 z polskimi znakami | ⚠️ logika przetestowana na PC, część sprzętowa czeka na test na płytce |
+| 1 | Klawiatura PS/2 z układami PL (programisty), US, DE | ⚠️ jw. |
 | 2 | Menu konfiguracyjne (ratatui) i edycja sesji | ⏳ |
 | 3 | Wi-Fi, telnet, SSH (`sunset`) | ⏳ |
 | 4 | Bluetooth SPP | ⏳ |
 
-Do czasu powstania sterowników VGA i PS/2 firmware używa konsoli USB
-(`espflash monitor`): wpisane znaki idą na łącze, a zmienione wiersze ekranu
-są wypisywane w konsoli.
+Konsola USB (`espflash monitor`) działa równolegle z klawiaturą PS/2: wpisane
+w niej znaki też idą na łącze. Gdy sterownik VGA się nie uruchomi, zmienione
+wiersze ekranu są wypisywane w konsoli.
+
+Skróty lokalne: **Shift+PgUp / Shift+PgDn** przewijają historię.
+
+## Jak działa obraz
+
+Nie ma bufora ramki (640×480 bajtów nie zmieściłoby się w szybkim RAM).
+DMA wysyła przez I2S1 kolejne linie z pierścienia 16 linii, a przerwanie co
+8 linii rysuje następne 8 z bufora znaków 80×30. Zegar pikseli 25,175 MHz
+pochodzi z APLL. Bajt piksela to RGB222 + HSYNC + VSYNC, tak jak w FabGL dla
+tej płytki. Przerwanie działa na rdzeniu 1, a Wi-Fi, Bluetooth i klawiatura
+na rdzeniu 0.
+
+Pamięć wewnętrzna: około 10 KB na bufor znaków, 10 KB na pierścień linii
+i 12 KB na deskryptory DMA. Font (714 znaków) zajmuje 11 KB flasha.
+
+## Licencje
+
+Kod: MIT (plik `LICENSE`). Font „ESPTerm 8x16” w `crates/vga` to wycinek
+[Terminus Font](https://terminus-font.sourceforge.net/) (Copyright © 2020
+Dimitar Toshkov Zhekov) na licencji SIL Open Font License 1.1
+(`crates/vga/font/OFL.txt`). Generator: `scripts/gen_font.py`.
 
 ## Uwagi sprzętowe
 

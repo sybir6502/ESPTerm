@@ -1,0 +1,16 @@
+[package]
+name = "ps2"
+version = "0.1.0"
+description = "Klawiatura PS/2: odbiór ramek, kody klawiszy, układy PL/US/DE"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+pc-keyboard = "0.9"
+term-core = { workspace = true }
+
+[features]
+default = []
+# Obsługa sprzętowa przez przerwanie GPIO z ESP-IDF. Na PC tylko `cargo check`.
+hw = []

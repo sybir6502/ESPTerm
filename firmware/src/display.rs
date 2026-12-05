@@ -1,18 +1,54 @@
-//! Wyjście obrazu.
-//!
-//! Docelowo: sterownik VGA (etap 1 planu, zob. README). Do tego czasu
-//! `LogDisplay` wypisuje zmienione wiersze na konsolę USB, co wystarcza
-//! do sprawdzenia łącza i emulatora.
+//! Wyjście obrazu: monitor VGA, a gdy sterownik się nie uruchomi, konsola USB.
 
 use std::time::{Duration, Instant};
 use term_core::Terminal;
 
 pub trait Display {
-    /// Rysuje zmienione wiersze terminala.
+    /// Przenosi zmiany z terminala na ekran.
     fn render(&mut self, term: &mut Terminal);
 }
 
-/// Tymczasowy „ekran” na konsoli USB.
+/// Monitor VGA: przerwanie rysuje obraz z bufora znaków, tu tylko go aktualizujemy.
+pub struct VgaDisplay {
+    screen: &'static vga::Screen,
+}
+
+impl VgaDisplay {
+    /// Uruchamia sterownik VGA na rdzeniu 1.
+    pub fn start(timing: vga::Timing) -> anyhow::Result<Self> {
+        use esp_idf_svc::hal::cpu::Core;
+        use esp_idf_svc::hal::task::thread::ThreadSpawnConfiguration;
+
+        let screen = vga::hw::alloc_screen(timing.cols(), timing.rows())
+            .map_err(|e| anyhow::anyhow!("VGA: {e:?}"))?;
+        // Przerwanie trafia na rdzeń, który woła `start`, więc robimy to
+        // z krótkiego wątku przypiętego do rdzenia 1.
+        ThreadSpawnConfiguration {
+            name: Some(b"vga-init\0"),
+            pin_to_core: Some(Core::Core1),
+            ..Default::default()
+        }
+        .set()?;
+        let result = std::thread::spawn(move || unsafe {
+            vga::hw::start(timing, &crate::board::VGA_PINS, screen).map(|v| v.pixel_clock_hz())
+        })
+        .join();
+        ThreadSpawnConfiguration::default().set()?;
+        let clock = result
+            .map_err(|_| anyhow::anyhow!("VGA: wątek startowy zakończył się paniką"))?
+            .map_err(|e| anyhow::anyhow!("VGA: {e:?}"))?;
+        log::info!("VGA {} uruchomione, zegar pikseli {clock} Hz", timing.name);
+        Ok(VgaDisplay { screen })
+    }
+}
+
+impl Display for VgaDisplay {
+    fn render(&mut self, term: &mut Terminal) {
+        self.screen.update(term);
+    }
+}
+
+/// Zastępczy „ekran” na konsoli USB: wypisuje zmienione wiersze.
 pub struct LogDisplay {
     last: Instant,
 }

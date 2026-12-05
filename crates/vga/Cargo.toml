@@ -1,0 +1,17 @@
+[package]
+name = "vga"
+version = "0.1.0"
+description = "Sterownik VGA w trybie tekstowym dla ESP32 (I2S + DMA), font ESPTerm 8x16"
+edition.workspace = true
+license = "MIT AND OFL-1.1"
+rust-version.workspace = true
+
+[dependencies]
+term-core = { workspace = true }
+esp32 = { version = "0.43", default-features = false, optional = true }
+
+[features]
+default = []
+# Kod sprzętowy (rejestry I2S, DMA, przerwania). Na PC da się go tylko sprawdzić
+# (`cargo check -p vga --features hw`), linkuje się dopiero z ESP-IDF.
+hw = ["dep:esp32"]
