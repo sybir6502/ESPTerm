@@ -78,6 +78,36 @@ struct IsrState {
     send_bits: AtomicU32,
 }
 
+/// Liczniki diagnostyczne: zbocza zegara, odebrane bajty, błędne ramki.
+static EDGES: AtomicU32 = AtomicU32::new(0);
+static BYTES: AtomicU32 = AtomicU32::new(0);
+static FRAME_ERRORS: AtomicU32 = AtomicU32::new(0);
+
+/// Liczniki od startu: (zbocza zegara, odebrane bajty, błędne ramki).
+pub fn stats() -> (u32, u32, u32) {
+    (
+        EDGES.load(Ordering::Relaxed),
+        BYTES.load(Ordering::Relaxed),
+        FRAME_ERRORS.load(Ordering::Relaxed),
+    )
+}
+
+/// Stan linii (zegar, dane): w spoczynku obie powinny być w stanie wysokim.
+pub fn line_levels() -> Option<(bool, bool)> {
+    let ptr = STATE.load(Ordering::Acquire);
+    if ptr.is_null() {
+        return None;
+    }
+    // SAFETY: stan żyje do końca programu.
+    let st = unsafe { &*ptr };
+    unsafe {
+        Some((
+            ffi::gpio_get_level(st.clk_pin) != 0,
+            ffi::gpio_get_level(st.data_pin) != 0,
+        ))
+    }
+}
+
 /// Stan sterownika dla [`send`] (ustawiany raz w [`start`]).
 static STATE: AtomicPtr<IsrState> = AtomicPtr::new(core::ptr::null_mut());
 
@@ -212,6 +242,7 @@ unsafe extern "C" fn isr(arg: *mut c_void) {
     let st = &*(arg as *const IsrState);
     // SAFETY: tylko to przerwanie używa `inner`.
     let (decoder, last_us) = &mut *st.inner.get();
+    EDGES.fetch_add(1, Ordering::Relaxed);
 
     let step = st.send_step.load(Ordering::Acquire);
     if (0..=10).contains(&step) {
@@ -253,9 +284,13 @@ unsafe extern "C" fn isr(arg: *mut c_void) {
     let bit = ffi::gpio_get_level(st.data_pin) != 0;
     match decoder.add_bit(bit) {
         Ok(Some(byte)) => {
+            BYTES.fetch_add(1, Ordering::Relaxed);
             QUEUE.push(byte);
         }
         Ok(None) => {}
-        Err(_) => decoder.clear(),
+        Err(_) => {
+            FRAME_ERRORS.fetch_add(1, Ordering::Relaxed);
+            decoder.clear()
+        }
     }
 }

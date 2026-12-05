@@ -13,6 +13,10 @@ pub struct Ps2Input {
     heard: bool,
     started: std::time::Instant,
     reset_retries: u8,
+    /// Diagnostyka przez pierwsze 30 s: kiedy następny raport, ile bajtów
+    /// już wypisano.
+    next_report: std::time::Duration,
+    logged_bytes: u32,
 }
 
 impl Ps2Input {
@@ -28,6 +32,8 @@ impl Ps2Input {
             heard: false,
             started: std::time::Instant::now(),
             reset_retries: 0,
+            next_report: std::time::Duration::from_secs(1),
+            logged_bytes: 0,
         })
     }
 
@@ -41,6 +47,10 @@ impl Ps2Input {
         while let Some(b) = self.queue.pop() {
             got = true;
             self.heard = true;
+            if self.logged_bytes < 24 {
+                self.logged_bytes += 1;
+                log::info!("PS/2: bajt {b:#04x}");
+            }
             if b == 0xAA {
                 // Klawiatura po autoteście (włączenie albo RESET): lampki
                 // trzeba ustawić od nowa.
@@ -60,6 +70,18 @@ impl Ps2Input {
         {
             self.reset_retries += 1;
             reset_keyboard();
+        }
+        let t = self.started.elapsed();
+        if t >= self.next_report && t.as_secs() < 30 {
+            self.next_report += std::time::Duration::from_secs(5);
+            let (edges, bytes, errors) = ps2::hw::stats();
+            let lines = match ps2::hw::line_levels() {
+                Some((c, d)) => format!("zegar={} dane={}", c as u8, d as u8),
+                None => "?".into(),
+            };
+            log::info!(
+                "PS/2: impulsy zegara {edges}, bajty {bytes}, błędne ramki {errors}, linie: {lines}"
+            );
         }
         // Lampki Num/Caps Lock, gdy stan się zmienił.
         let locks = self.keyboard.locks();
