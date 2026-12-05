@@ -40,6 +40,17 @@ impl Wifi {
         }
         wifi.set_configuration(&Configuration::Client(ClientConfiguration::default()))?;
         wifi.start()?;
+        // Bez oszczędzania energii: w trybie uśpienia radio budzi się co
+        // ~0,3–0,4 s, więc echo znaków z SSH przychodzi z wyraźnym opóźnieniem.
+        // Terminal jest zasilany z sieci. (Przy włączonym Bluetooth ESP-IDF
+        // tego nie pozwala: wtedy zostaje uśpienie, stąd tylko ostrzeżenie.)
+        // SAFETY: zwykłe wywołanie ESP-IDF po uruchomieniu Wi-Fi.
+        let r = unsafe {
+            esp_idf_svc::sys::esp_wifi_set_ps(esp_idf_svc::sys::wifi_ps_type_t_WIFI_PS_NONE)
+        };
+        if r != 0 {
+            warn!("Wi-Fi: nie wyłączono oszczędzania energii ({r:#x}); możliwe opóźnienia");
+        }
         Ok(Wifi { wifi, networks })
     }
 
