@@ -15,7 +15,7 @@ Docelowe funkcje:
 ## Struktura
 
 ```text
-vga32-term/
+ESPTerm/
 ├── crates/
 │   ├── term-core/   emulator VT100/xterm, no_std + alloc, testowany na PC
 │   ├── session/     model sesji, walidacja, zapis TOML na karcie SD
@@ -23,6 +23,7 @@ vga32-term/
 │   └── ps2/         klawiatura PS/2: odbiór ramek, układy PL/US/DE
 ├── firmware/        aplikacja dla ESP32 (esp-idf-svc, toolchain Xtensa)
 ├── examples/sdcard/ przykładowa zawartość karty SD
+├── hardware/obudowa/ obudowa do druku 3D (OpenSCAD + STL)
 └── scripts/         generatory tabel (strony kodowe)
 ```
 
