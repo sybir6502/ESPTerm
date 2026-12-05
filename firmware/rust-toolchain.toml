@@ -1,0 +1,4 @@
+# ESP32 (klasyczny) ma rdzeń Xtensa, którego nie obsługuje oficjalny rustc.
+# Toolchain „esp” instaluje `espup install`.
+[toolchain]
+channel = "esp"

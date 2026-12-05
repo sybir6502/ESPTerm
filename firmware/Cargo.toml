@@ -1,0 +1,28 @@
+[package]
+name = "vga32-term-fw"
+version = "0.1.0"
+description = "Firmware smart terminala dla TTGO VGA32 v1.4 (ESP32-WROVER)"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[[bin]]
+name = "vga32-term"
+harness = false # testy jednostkowe są w crates/, tu nie ma harnessu testowego
+
+[profile.release]
+opt-level = "s"
+debug = true # symbole nie trafiają do flasha, a ułatwiają analizę paniki
+
+[profile.dev]
+debug = true
+opt-level = "z"
+
+[dependencies]
+log = "0.4"
+anyhow = "1"
+esp-idf-svc = "0.54"
+term-core = { path = "../crates/term-core" }
+session = { path = "../crates/session" }
+
+[build-dependencies]
+embuild = "0.33"

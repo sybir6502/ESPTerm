@@ -1,0 +1,13 @@
+name = "Stary Unix (ISO-8859-2)"
+
+[terminal]
+encoding = { legacy = "iso-8859-2" }
+backspace = "bs"
+implicit_cr = false
+
+[transport]
+kind = "serial"
+baud = 19200
+data_bits = 7
+parity = "even"
+stop_bits = "1"

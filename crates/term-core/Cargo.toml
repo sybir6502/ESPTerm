@@ -1,0 +1,15 @@
+[package]
+name = "term-core"
+version = "0.1.0"
+description = "Emulator terminala VT100/xterm bez zależności od sprzętu (no_std + alloc)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+vte = { workspace = true }
+serde = { workspace = true, optional = true }
+
+[features]
+default = []
+serde = ["dep:serde"]

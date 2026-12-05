@@ -1,0 +1,18 @@
+# Workspace z kodem niezależnym od sprzętu (testowalnym na PC).
+# Firmware dla ESP32 jest w katalogu `firmware/` i ma osobny toolchain (Xtensa),
+# dlatego jest wyłączone z tego workspace.
+[workspace]
+resolver = "2"
+members = ["crates/term-core", "crates/session"]
+exclude = ["firmware"]
+
+[workspace.package]
+edition = "2021"
+license = "MIT OR Apache-2.0"
+rust-version = "1.85"
+
+[workspace.dependencies]
+vte = { version = "0.15", default-features = false }
+serde = { version = "1", default-features = false, features = ["derive", "alloc"] }
+toml = "1"
+term-core = { path = "crates/term-core" }

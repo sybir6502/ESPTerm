@@ -1,0 +1,16 @@
+[build]
+target = "xtensa-esp32-espidf"
+
+[target.xtensa-esp32-espidf]
+linker = "ldproxy"
+# Własna tablica partycji: aplikacja z Wi-Fi, Bluetooth i SSH nie mieści się w 1 MB.
+runner = "espflash flash --monitor --partition-table partitions.csv"
+rustflags = ["--cfg", "espidf_time64"]
+
+[unstable]
+build-std = ["std", "panic_abort"]
+
+[env]
+MCU = "esp32"
+# Wersja ESP-IDF pobierana automatycznie przez esp-idf-sys przy pierwszym buildzie.
+ESP_IDF_VERSION = "v5.3.3"

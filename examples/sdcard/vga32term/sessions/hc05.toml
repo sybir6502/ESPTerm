@@ -1,0 +1,12 @@
+name = "Moduł HC-05 (Bluetooth)"
+
+[terminal]
+local_echo = true
+implicit_cr = true
+enter = "cr-lf"
+
+[transport]
+kind = "bluetooth"
+role = "client"
+address = "98:D3:31:F5:12:34"
+pin = "1234"

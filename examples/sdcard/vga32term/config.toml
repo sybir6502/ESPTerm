@@ -1,0 +1,7 @@
+keyboard = "pl-programmer"
+hostname = "vga32term"
+# autostart = "router-cisco"
+
+[[wifi]]
+ssid = "MojaSiec"
+password = "zmien-mnie"

@@ -1,0 +1,14 @@
+[package]
+name = "session"
+version = "0.1.0"
+description = "Definicje sesji terminala, walidacja i zapis w plikach TOML (karta SD)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+term-core = { workspace = true, features = ["serde"] }
+serde = { workspace = true, features = ["std"] }
+toml = { workspace = true }
+
+[dev-dependencies]
