@@ -61,6 +61,7 @@ sd_z = pcb_t + 0.9;
 sd_cut = [14.0, 3.4];
 
 /* [Przewody portu szeregowego] */
+serial_wires = false;    // szczelina na przewody z J2 (niepotrzebna, gdy port szeregowy jest w gnieździe myszy)
 wire_x = 33.6;          // przy złączu J2 (IO34, IO39, GND, 3V3, IO2, IO12–14)
 wire_slot = [6.0, 4.0]; // szerokość x wysokość szczeliny (nad płytką, krawędź Y=32)
 tie_anchor = true;      // uchwyt na opaskę zaciskową odciążający przewody
@@ -125,7 +126,7 @@ module cutouts() {
     translate([sd_x, oy0 - 5.0, sd_z]) rotate([-90, 0, 0]) cylinder(r = 6.0, h = 6.0);
 
     // szczelina na przewody portu szeregowego (od płaszczyzny płytki w górę)
-    translate([wire_x - wire_slot[0]/2, cy1 - eps, split - eps])
+    if (serial_wires) translate([wire_x - wire_slot[0]/2, cy1 - eps, split - eps])
         cube([wire_slot[0], wall + 2 * eps, wire_slot[1]]);
 }
 
@@ -173,7 +174,7 @@ module lid() {
             // kołki dociskające płytkę
             for (p = press_pins) translate([p[0], p[1], split + 0.1]) cylinder(d = 2.4, h = cz1 - split);
             // uchwyt na opaskę zaciskową przy szczelinie
-            if (tie_anchor)
+            if (serial_wires && tie_anchor)
                 difference() {
                     translate([wire_x - 4, cy1 - 7.5, cz1 - 3.2]) cube([8, 4, 3.2 + eps]);
                     translate([wire_x - 5, cy1 - 6.3, cz1 - 2.4]) cube([10, 1.6, 1.4]);

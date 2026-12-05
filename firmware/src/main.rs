@@ -69,9 +69,9 @@ fn main() -> anyhow::Result<()> {
         console: ConsoleInput::new(),
     };
 
-    // UART2 na pinach SERIAL_TX/SERIAL_RX z board.rs.
+    // UART2 na pinach SERIAL_TX/SERIAL_RX z board.rs (gniazdo PS/2 myszy).
     let mut uart = p.uart2;
-    let (mut tx, mut rx) = (pins.gpio26, pins.gpio34);
+    let (mut tx, mut rx) = (pins.gpio26, pins.gpio27);
 
     loop {
         let mut term = new_terminal(&session);

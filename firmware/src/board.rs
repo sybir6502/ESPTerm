@@ -38,12 +38,16 @@ pub const AUDIO_OUT: u8 = 25;
 pub const CONSOLE_TX: u8 = 1;
 pub const CONSOLE_RX: u8 = 3;
 
-// Zewnętrzny port szeregowy (UART2) dla sesji „serial”.
+// Zewnętrzny port szeregowy (UART2) dla sesji „serial”: gniazdo PS/2 myszy.
 //
-// Wolnych pinów prawie nie ma. Przykłady FabGL używają RX=34 i TX=2, ale GPIO2
-// to też MISO karty SD, więc tutaj TX jest na linii zegara portu PS/2 myszy
-// (mysz nie jest używana). DO SPRAWDZENIA przed podłączeniem: jeśli ta linia
-// ma na płytce podciągnięcie do 5 V, potrzebny jest inny pin albo
-// zmiana na płytce. Na RS-232 potrzebny jest konwerter poziomów (MAX3232).
-pub const SERIAL_RX: u8 = 34; // tylko wejście, bez wewnętrznego pull-up
-pub const SERIAL_TX: u8 = 26;
+// Mysz nie jest używana, a obie linie jej portu przechodzą na płytce przez
+// tranzystorowe konwertery poziomów z podciągnięciem 22 kΩ do 5 V. W gnieździe
+// jest więc UART TTL 5 V (wyjście typu otwarty dren, stan spoczynkowy wysoki):
+//
+//   mini-DIN 6: 1 = DATA = RX (GPIO27), 5 = CLK = TX (GPIO26), 3 = GND, 4 = +5 V
+//
+// Na RS-232 potrzebny jest konwerter poziomów (np. MAX232 zasilany z pinu 4).
+// Zbocza narastające ciągnie tylko 22 kΩ, więc powyżej 115200 Bd warto dodać
+// w przejściówce podciągnięcie ok. 4,7 kΩ do 5 V na linii TX.
+pub const SERIAL_RX: u8 = PS2_MOUSE_DATA;
+pub const SERIAL_TX: u8 = PS2_MOUSE_CLK;

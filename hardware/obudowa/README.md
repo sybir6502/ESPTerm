@@ -23,9 +23,10 @@ Wymiary zewnętrzne: ok. 67 × 37,7 × 24,6 mm.
   z wgłębieniem na palec.
 - **RST** i **IO36**: otwory Ø3 mm w pokrywie, przyciski wciska się spinaczem
   albo wykałaczką.
-- **Przewody portu szeregowego**: szczelina 6 × 4 mm w ściance od strony
-  micro-USB, tuż przy złączu J2 (IO34, IO39, GND, 3V3, IO2, IO12–14). Pod
-  sufitem pokrywy jest uchwyt na małą opaskę zaciskową, który odciąża luty.
+- **Port szeregowy** jest w gnieździe PS/2 myszy, więc wychodzi przez wspólny
+  otwór PS/2. Szczelina na przewody lutowane do J2 (z uchwytem na opaskę
+  w pokrywie) jest w modelu, ale domyślnie wyłączona: `serial_wires = true`
+  ją włącza.
 
 ## Przed drukiem: zmierz swoją płytkę
 
@@ -70,28 +71,24 @@ W GUI OpenSCAD `part="assembly"` pokazuje złożenie z uproszczoną płytką.
 
 ## Montaż
 
-1. Przylutuj przewody portu szeregowego do J2 (albo do innego pinu, patrz
-   niżej) i przeprowadź je przez szczelinę.
-2. Włóż płytkę do spodu złączami VGA i PS/2 w dół: kołnierz VGA wchodzi
+1. Włóż płytkę do spodu złączami VGA i PS/2 w dół: kołnierz VGA wchodzi
    w otwór w ściance, a krawędzie płytki opierają się na podpórkach.
-3. Zepnij przewody opaską na uchwycie w pokrywie.
-4. Nałóż pokrywę i dociśnij do zatrzaśnięcia. Kołki w pokrywie dociskają
+2. Nałóż pokrywę i dociśnij do zatrzaśnięcia. Kołki w pokrywie dociskają
    płytkę z góry.
 
-## Uwaga o pinach portu szeregowego
+## Port szeregowy w gnieździe myszy
 
-Na J2 jest wolne wejście **IO34** (RX), GND i 3V3, ale nie ma tam wolnego
-wyjścia: IO2, IO12, IO13 i IO14 obsługują kartę microSD. Firmware używa
-jako TX linii **IO26**, czyli zegara portu myszy PS/2. Na płytce ta linia
-przechodzi przez tranzystorowy konwerter poziomów z podciągnięciem 22 kΩ
-do 5 V, więc w gnieździe myszy jest TTL 5 V (wyjście typu otwarty dren).
+Linie portu myszy przechodzą na płytce przez konwertery poziomów
+z podciągnięciem 22 kΩ do 5 V, więc w gnieździe jest UART TTL 5 V:
 
-Są dwie rozsądne opcje:
+| Pin mini-DIN 6 | Sygnał PS/2 | UART | GPIO |
+|---|---|---|---|
+| 1 | DATA | RX (wejście terminala) | 27 |
+| 5 | CLK | TX (wyjście terminala) | 26 |
+| 3 | GND | masa | – |
+| 4 | +5 V | zasilanie przejściówki | – |
 
-- **Port myszy jako port szeregowy** (IO26 = TX, IO27 = RX, 5 V TTL):
-  przejściówka z wtyku mini-DIN do konwertera USB-UART lub MAX232,
-  bez lutowania na płytce i bez szczeliny.
-- **Przewody z J2**: RX z IO34 i masa, a TX z lutu na linii IO26 przed
-  konwerterem poziomów (3,3 V).
-
-Przed podłączeniem czegokolwiek sprawdź to ze schematem płytki.
+Przejściówkę (wtyk mini-DIN 6, np. z kabla starej myszy, i MAX232 albo
+gotowy moduł RS-232 zasilany z pinu 4) można zamknąć w małej osobnej
+obudowie na kablu. Przy prędkościach powyżej 115200 Bd dodaj w niej
+podciągnięcie ok. 4,7 kΩ do 5 V na linii TX (pin 5).

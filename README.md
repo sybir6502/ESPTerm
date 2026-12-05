@@ -142,10 +142,20 @@ Dimitar Toshkov Zhekov) na licencji SIL Open Font License 1.1
 
 ## Uwagi sprzętowe
 
-- Piny są w `firmware/src/board.rs`. Zewnętrzny UART ma RX=GPIO34
-  i TX=GPIO26 (linia zegara portu myszy PS/2), bo GPIO2 z przykładów FabGL
-  jest też linią karty SD. **Sprawdź to na schemacie przed podłączeniem.**
-- Do RS-232 potrzebny jest konwerter poziomów (np. MAX3232). Płytka ma
-  logikę 3,3 V.
+- Piny są w `firmware/src/board.rs`. Zewnętrzny port szeregowy to gniazdo
+  PS/2 myszy (mysz nie jest używana). Linie przechodzą przez konwertery
+  poziomów płytki, więc w gnieździe jest UART TTL 5 V:
+
+  | Pin mini-DIN 6 | Sygnał PS/2 | UART | GPIO |
+  |---|---|---|---|
+  | 1 | DATA | RX (wejście terminala) | 27 |
+  | 5 | CLK | TX (wyjście terminala) | 26 |
+  | 3 | GND | masa | – |
+  | 4 | +5 V | zasilanie przejściówki | – |
+
+  Do RS-232 wystarczy przejściówka z MAX232 zasilanym z pinu 4; do urządzeń
+  TTL 3,3 V trzeba dzielnika lub konwertera na linii TX. Wyjście TX to otwarty
+  dren z podciągnięciem 22 kΩ, więc powyżej 115200 Bd dodaj w przejściówce
+  podciągnięcie ok. 4,7 kΩ do 5 V.
 - Bluetooth Classic i Wi-Fi na raz zajmują dużo wewnętrznego RAM, dlatego
   w danej chwili działa tylko jedno radio, zależnie od rodzaju sesji.
