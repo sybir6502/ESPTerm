@@ -1,0 +1,11 @@
+[package]
+name = "ui"
+version = "0.1.0"
+description = "Ekrany terminala niezależne od sprzętu: menu wyboru sesji"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+term-core = { workspace = true }
+session = { path = "../session" }

@@ -1,8 +1,9 @@
 //! Smart terminal na TTGO VGA32 v1.4.
 //!
-//! Stan: karta SD → wybór sesji → łącze UART → emulator terminala →
-//! monitor VGA; klawiatura PS/2. Konsola USB działa równolegle jako
-//! dodatkowe wejście (i jako ekran zastępczy, gdy VGA się nie uruchomi).
+//! Karta SD → menu wyboru sesji → łącze (UART, Bluetooth) → emulator
+//! terminala → monitor VGA; klawiatura PS/2. F12 wraca do menu. Konsola USB
+//! działa równolegle jako dodatkowe wejście (i jako ekran zastępczy, gdy VGA
+//! się nie uruchomi).
 
 mod board;
 mod display;
@@ -54,8 +55,8 @@ fn main() -> anyhow::Result<()> {
             None
         }
     };
-    let (config, session) = load_settings(sd_card.is_some());
-    info!("sesja: {}", session.name);
+    let have_sd = sd_card.is_some();
+    let config = load_config(have_sd);
 
     let keyboard = match Ps2Input::start(layout(config.keyboard)) {
         Ok(k) => Some(k),
@@ -79,8 +80,26 @@ fn main() -> anyhow::Result<()> {
     let mut uart = p.uart2;
     let (mut tx, mut rx) = (pins.gpio26, pins.gpio27);
 
+    // Menu wyboru sesji; autostart (z odliczaniem) tylko po włączeniu.
+    let mut autostart = config.autostart.clone();
+    let mut message: Option<String> = None;
+    let mut last: Option<String> = None;
     loop {
-        let mut term = new_terminal(&session);
+        let sessions = load_sessions(have_sd);
+        let index = choose_session(
+            &mut ui,
+            &sessions,
+            autostart.take(),
+            message.take(),
+            last.as_deref(),
+            have_sd,
+        );
+        let (id, session) = &sessions[index];
+        let Ok(session) = session else { continue };
+        last = Some(id.clone());
+        info!("sesja: {} ({id})", session.name);
+
+        let mut term = new_terminal(session);
         notice(&mut term, &format!("Otwieram łącze: {}", session.name));
         ui.display.render(&mut term);
         let result = match &session.transport {
@@ -92,22 +111,97 @@ fn main() -> anyhow::Result<()> {
                 unsafe { rx.reborrow() },
                 s,
             )
-            .and_then(|mut link| run_session(&session, &mut term, &mut link, &mut ui)),
+            .and_then(|mut link| run_session(session, &mut term, &mut link, &mut ui)),
             TransportCfg::Bluetooth(s) => start_bluetooth(&mut bt, &mut modem)
                 .and_then(|stack| BluetoothTransport::open(stack, s))
-                .and_then(|mut link| run_session(&session, &mut term, &mut link, &mut ui)),
+                .and_then(|mut link| run_session(session, &mut term, &mut link, &mut ui)),
             other => Err(anyhow::anyhow!(
-                "łącze {} jeszcze nie zaimplementowane",
+                "łącze {} jeszcze nieobsługiwane",
                 other.kind_name()
             )),
         };
         if let Err(e) = result {
             error!("sesja zakończona błędem: {e:#}");
-            notice(&mut term, &format!("Błąd: {e:#}. Ponowna próba za 3 s."));
-            ui.display.render(&mut term);
+            message = Some(format!("{}: {e:#}", session.name));
         }
-        // Na razie po prostu ponawiamy; docelowo powrót do menu sesji.
-        std::thread::sleep(std::time::Duration::from_secs(3));
+    }
+}
+
+/// Czy firmware umie już otworzyć takie łącze.
+fn supported(t: &TransportCfg) -> bool {
+    matches!(t, TransportCfg::Serial(_) | TransportCfg::Bluetooth(_))
+}
+
+/// Pokazuje menu i czeka, aż użytkownik (albo autostart) wybierze sesję.
+/// Zwraca indeks w `sessions`; wybrana sesja zawsze jest poprawna.
+fn choose_session(
+    ui: &mut Ui,
+    sessions: &[(String, Result<Session, String>)],
+    autostart: Option<String>,
+    message: Option<String>,
+    last: Option<&str>,
+    have_sd: bool,
+) -> usize {
+    use std::time::{Duration, Instant};
+    let entries = sessions
+        .iter()
+        .map(|(id, s)| match s {
+            Ok(s) => ui::Entry::new(
+                s,
+                (!supported(&s.transport))
+                    .then(|| format!("łącze {} jeszcze nieobsługiwane", s.transport.kind_name())),
+            ),
+            Err(e) => ui::Entry::broken(id, e.clone()),
+        })
+        .collect();
+    let mut menu = ui::Menu::new(format!("ESPTerm {}", env!("CARGO_PKG_VERSION")), entries);
+    if !have_sd {
+        menu.set_info(Some(
+            "Brak karty SD: dostępna tylko sesja wbudowana.".into(),
+        ));
+    }
+    if let Some(i) = last.and_then(|l| sessions.iter().position(|(id, _)| id == l)) {
+        menu.select(i);
+    }
+    menu.set_message(message);
+    if let Some(a) = autostart {
+        match sessions.iter().position(|(id, _)| *id == a) {
+            Some(i) => menu.start_countdown(i, 5),
+            None => menu.set_message(Some(format!("autostart: nie ma sesji „{a}”"))),
+        }
+    }
+
+    let mut term = Terminal::new(TIMING.cols(), TIMING.rows(), 0);
+    let mut console = ui::ConsoleKeys::new();
+    let (mut keys, mut bytes) = (Vec::new(), Vec::new());
+    let mut next_tick = Instant::now() + Duration::from_secs(1);
+    loop {
+        keys.clear();
+        if let Some(kb) = ui.keyboard.as_mut() {
+            kb.poll(&mut keys);
+        }
+        bytes.clear();
+        ui.console.poll(&mut bytes);
+        let pressed = keys
+            .iter()
+            .map(|k| k.key)
+            .chain(bytes.iter().filter_map(|&b| console.push(b)));
+        for key in pressed {
+            if let ui::Action::Start(i) = menu.key(key) {
+                return i;
+            }
+        }
+        if Instant::now() >= next_tick {
+            next_tick += Duration::from_secs(1);
+            if let ui::Action::Start(i) = menu.tick_second() {
+                return i;
+            }
+        }
+        if menu.take_dirty() {
+            menu.draw(&mut term);
+        }
+        ui.display.render(&mut term);
+        std::thread::sleep(Duration::from_millis(10));
     }
 }
 
@@ -154,63 +248,51 @@ fn notice(term: &mut Terminal, text: &str) {
     term.set_encoding(enc);
 }
 
-/// Ustawienia z karty: `config.toml` i sesja z `autostart`, pierwsza
-/// poprawna albo domyślna.
-fn load_settings(have_sd: bool) -> (Config, Session) {
-    let fallback = Session {
-        name: "Domyślna (UART 115200 8N1)".into(),
-        terminal: Default::default(),
-        transport: TransportCfg::Serial(SerialSettings::default()),
-    };
+/// `config.toml` z karty (albo domyślny).
+fn load_config(have_sd: bool) -> Config {
     if !have_sd {
-        return (Config::default(), fallback);
+        return Config::default();
     }
     let store = Store::new(sd::CONFIG_DIR);
     if let Err(e) = store.init() {
         warn!("nie mogę utworzyć {}: {e}", sd::CONFIG_DIR);
-        return (Config::default(), fallback);
+        return Config::default();
     }
-    let config = store.load_config().unwrap_or_else(|e| {
+    store.load_config().unwrap_or_else(|e| {
         warn!("{e}");
         Config::default()
-    });
-    if let Some(id) = &config.autostart {
-        match store.load_session(id) {
-            Ok(s) => return (config, s),
-            Err(e) => warn!("autostart {id}: {e}"),
-        }
-    }
-    match store.list_sessions() {
-        Ok(list) => {
-            let empty = list.is_empty();
-            for (id, s) in list {
-                match s {
-                    // Bez `autostart` wybieramy pierwszą sesję, którą umiemy otworzyć.
-                    Ok(s)
-                        if matches!(
-                            s.transport,
-                            TransportCfg::Serial(_) | TransportCfg::Bluetooth(_)
-                        ) =>
-                    {
-                        return (config, s)
+    })
+}
+
+/// Sesje z karty (wczytywane od nowa przy każdym wejściu do menu) i na końcu
+/// wbudowana sesja domyślna. Pliki z błędami też są na liście, z opisem błędu.
+fn load_sessions(have_sd: bool) -> Vec<(String, Result<Session, String>)> {
+    let fallback = Session {
+        name: "Wbudowana: UART 115200 8N1".into(),
+        terminal: Default::default(),
+        transport: TransportCfg::Serial(SerialSettings::default()),
+    };
+    let mut out = Vec::new();
+    if have_sd {
+        let store = Store::new(sd::CONFIG_DIR);
+        match store.list_sessions() {
+            Ok(list) => {
+                if list.is_empty() {
+                    // Pusta karta: zapisz przykładową sesję do edycji.
+                    match store.save_session(None, &fallback) {
+                        Ok(id) => info!("zapisano przykładową sesję {id}"),
+                        Err(e) => warn!("nie mogę zapisać przykładowej sesji: {e}"),
                     }
-                    Ok(s) => info!(
-                        "sesja {id}: łącze {} jeszcze nieobsługiwane, pomijam",
-                        s.transport.kind_name()
-                    ),
-                    Err(e) => warn!("sesja {id}: {e}"),
+                }
+                for (id, s) in list {
+                    out.push((id, s.map_err(|e| e.to_string())));
                 }
             }
-            // Pusta karta: zapisz przykładową sesję do edycji.
-            if empty {
-                if let Err(e) = store.save_session(None, &fallback) {
-                    warn!("nie mogę zapisać przykładowej sesji: {e}");
-                }
-            }
+            Err(e) => warn!("{e}"),
         }
-        Err(e) => warn!("{e}"),
     }
-    (config, fallback)
+    out.push((String::new(), Ok(fallback)));
+    out
 }
 
 /// Główna pętla sesji: łącze → emulator → ekran, klawiatura → łącze.
@@ -249,6 +331,10 @@ fn run_session(
             kb.poll(&mut keys);
         }
         for k in &keys {
+            if k.key == Key::F(12) {
+                info!("powrót do menu");
+                return Ok(());
+            }
             if !local_key(term, k.key, k.mods) {
                 encoder.encode(k.key, k.mods, term.modes(), &mut tx);
             }

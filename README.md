@@ -20,7 +20,8 @@ ESPTerm/
 │   ├── term-core/   emulator VT100/xterm, no_std + alloc, testowany na PC
 │   ├── session/     model sesji, walidacja, zapis TOML na karcie SD
 │   ├── vga/         sterownik VGA w trybie tekstowym (I2S + DMA) i font 8×16
-│   └── ps2/         klawiatura PS/2: odbiór ramek, układy PL/US/DE
+│   ├── ps2/         klawiatura PS/2: odbiór ramek, układy PL/US/DE
+│   └── ui/          ekrany terminala: menu wyboru sesji
 ├── firmware/        aplikacja dla ESP32 (esp-idf-svc, toolchain Xtensa)
 ├── examples/sdcard/ przykładowa zawartość karty SD
 ├── hardware/obudowa/ obudowa do druku 3D (OpenSCAD + STL)
@@ -73,6 +74,16 @@ Budowanie i wgrywanie (pierwszy build pobiera ESP-IDF, co trwa kilkanaście minu
 cd firmware && cargo run --release
 ```
 
+## Menu sesji
+
+![Menu wyboru sesji](docs/menu.png)
+
+Po włączeniu terminal pokazuje listę sesji z karty SD i wbudowaną sesję
+UART 115200 8N1. Sterowanie: strzałki i Enter, cyfry 1–9 od razu uruchamiają
+sesję. **F12** w trakcie sesji wraca do menu. Jeśli sesja zakończy się
+błędem, menu pokazuje jego opis. Sesja wskazana w `autostart` uruchamia się
+po 5 s, chyba że wciśniesz dowolny klawisz.
+
 ## Karta SD
 
 Skopiuj katalog `examples/sdcard/vga32term` do katalogu głównego karty (FAT32).
@@ -108,8 +119,8 @@ Sesja Bluetooth ma dwa tryby (`role`):
 - `server`: terminal jest widoczny jako port szeregowy o nazwie `device_name`
   i czeka, aż połączy się z nim telefon albo komputer.
 
-Bez pola `autostart` w `config.toml` terminal uruchamia pierwszą sesję
-(alfabetycznie po nazwie), którą umie otworzyć.
+Pole `autostart` w `config.toml` (nazwa pliku sesji bez `.toml`) wybiera
+sesję uruchamianą automatycznie po 5 s od włączenia.
 Hasła SSH nie są zapisywane: albo klucz z katalogu `keys/`, albo hasło
 wpisywane przy połączeniu.
 
@@ -121,7 +132,8 @@ wpisywane przy połączeniu.
 | 0 | Szkielet firmware: montowanie SD, wybór sesji, UART, pętla sesji | ⚠️ napisane, jeszcze nie skompilowane |
 | 1 | Sterownik VGA (I2S + DMA, 640×480, tryb tekstowy 80×30) i font 8×16 z polskimi znakami | ⚠️ logika przetestowana na PC, część sprzętowa czeka na test na płytce |
 | 1 | Klawiatura PS/2 z układami PL (programisty), US, DE | ⚠️ jw. |
-| 2 | Menu konfiguracyjne (ratatui) i edycja sesji | ⏳ |
+| 2 | Menu wyboru sesji | ⚠️ napisane, czeka na test na płytce |
+| 2 | Edycja sesji i ustawień w menu | ⏳ |
 | 3 | Wi-Fi, telnet, SSH (`sunset`) | ⏳ |
 | 4 | Bluetooth SPP: klient (np. HC-05) i serwer (telefon, PC) | ⚠️ napisane, czeka na test na płytce |
 

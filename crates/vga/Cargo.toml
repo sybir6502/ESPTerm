@@ -10,6 +10,10 @@ rust-version.workspace = true
 term-core = { workspace = true }
 esp32 = { version = "0.43", default-features = false, optional = true }
 
+[dev-dependencies]
+ui = { path = "../ui" }
+session = { path = "../session" }
+
 [features]
 default = []
 # Kod sprzętowy (rejestry I2S, DMA, przerwania). Na PC da się go tylko sprawdzić
