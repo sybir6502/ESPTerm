@@ -1,7 +1,7 @@
 # VGA32 Term
 
-Smart terminal na płytce **TTGO VGA32 v1.4** (ESP32‑WROVER z 4 MB PSRAM, wyjście VGA,
-PS/2, microSD), napisany w Rust.
+Smart terminal na płytce **LILYGO TTGO VGA32 v1.4** (ESP32 z PSRAM, wyjście VGA,
+dwa gniazda PS/2, microSD), napisany w Rust.
 
 Docelowe funkcje:
 
@@ -11,6 +11,33 @@ Docelowe funkcje:
 - Wi‑Fi, telnet i SSH
 - menu konfiguracyjne w stylu curses
 - predefiniowane sesje zapisane na karcie SD
+
+## Sprzęt
+
+| | |
+|---|---|
+| Płytka | [LILYGO TTGO VGA32 v1.4 („FabGL VGA32”)](https://lilygo.cc/products/fabgl-vga32): moduł ESP32 z PSRAM, 4 MB flash, VGA (64 kolory), 2× PS/2, microSD, USB (konwerter CH9102). Schemat i dokumentacja: [github.com/LilyGO/FabGL](https://github.com/LilyGO/FabGL). |
+| Monitor | dowolny VGA przyjmujący 640×480 @ 60 Hz |
+| Klawiatura | PS/2 w gnieździe klawiatury albo USB przez pasywną przejściówkę, jeśli sama obsługuje PS/2 (zob. niżej) |
+| Port szeregowy | gniazdo PS/2 myszy, UART TTL 5 V (zob. [Uwagi sprzętowe](#uwagi-sprzętowe)) |
+| Karta | microSD, FAT32 |
+| Obudowa | do druku 3D: [`hardware/obudowa`](hardware/obudowa/README.md) |
+
+![Obudowa (render z OpenSCAD)](hardware/obudowa/zlozenie.png)
+
+### Sprawdzone klawiatury
+
+| Klawiatura | Podłączenie | Wynik |
+|---|---|---|
+| IBM (PS/2) | bezpośrednio | ✅ działa, lampki Caps/Num Lock też |
+| Esperanza (USB, starszy tani model) | przejściówka USB→PS/2 | ✅ działa |
+| inna klawiatura USB bez obsługi PS/2 | przejściówka USB→PS/2 | ❌ milczy (w logu „impulsy zegara 0”) |
+
+Własną klawiaturę sprawdzisz w logu z konsoli USB: przez pierwsze 30 s po
+starcie terminal co 5 s wypisuje wiersz `PS/2: impulsy zegara …`. Zero
+impulsów po podłączeniu oznacza, że klawiatura nie mówi protokołem PS/2.
+
+Zdjęcia sprzętu w działaniu (własne) można dodawać do `docs/zdjecia/`.
 
 ## Struktura
 
