@@ -31,7 +31,7 @@ Docelowe funkcje:
 |---|---|---|
 | IBM (PS/2) | bezpośrednio | ✅ działa, lampki Caps/Num Lock też |
 | Esperanza (USB, starszy tani model) | przejściówka USB→PS/2 | ✅ działa |
-| inna klawiatura USB bez obsługi PS/2 | przejściówka USB→PS/2 | ❌ milczy (w logu „impulsy zegara 0”) |
+| HP (USB) | przejściówka USB→PS/2 | ❌ nie obsługuje PS/2, milczy (w logu „impulsy zegara 0”) |
 
 Własną klawiaturę sprawdzisz w logu z konsoli USB: przez pierwsze 30 s po
 starcie terminal co 5 s wypisuje wiersz `PS/2: impulsy zegara …`. Zero
