@@ -1,88 +1,94 @@
 # VGA32 Term
 
-Smart terminal na płytce **LILYGO TTGO VGA32 v1.4** (ESP32 z PSRAM, wyjście VGA,
-dwa gniazda PS/2, microSD), napisany w Rust.
+**English** | [Polski](README.pl.md)
 
-Docelowe funkcje:
+A smart terminal for the **LILYGO TTGO VGA32 v1.4** board (ESP32 with PSRAM, VGA
+output, two PS/2 ports, microSD), written in Rust.
 
-- ASCII, UTF‑8 i 8‑bitowe strony kodowe (CP437, CP852, ISO‑8859‑1/2)
-- port szeregowy z dowolną prędkością i formatem ramki
-- port szeregowy przez Bluetooth (SPP)
-- Wi‑Fi, telnet i SSH
-- menu konfiguracyjne w stylu curses
-- predefiniowane sesje zapisane na karcie SD
+Goals:
 
-## Sprzęt
+- ASCII, UTF‑8 and 8‑bit code pages (CP437, CP852, ISO‑8859‑1/2)
+- serial port with any baud rate and frame format
+- serial port over Bluetooth (SPP)
+- Wi‑Fi, telnet and SSH
+- curses-style configuration menu
+- predefined sessions stored on the SD card
+
+The on-screen interface (menus, messages) and the log messages are in Polish;
+the sections below explain the keys and messages you will see.
+
+## Hardware
 
 | | |
 |---|---|
-| Płytka | [LILYGO TTGO VGA32 v1.4 („FabGL VGA32”)](https://lilygo.cc/products/fabgl-vga32): moduł ESP32 z PSRAM, 4 MB flash, VGA (64 kolory), 2× PS/2, microSD, USB (konwerter CH9102). Schemat i dokumentacja: [github.com/LilyGO/FabGL](https://github.com/LilyGO/FabGL). |
-| Monitor | dowolny VGA przyjmujący 640×480 @ 60 Hz |
-| Klawiatura | PS/2 w gnieździe klawiatury albo USB przez pasywną przejściówkę, jeśli sama obsługuje PS/2 (zob. niżej) |
-| Port szeregowy | gniazdo PS/2 myszy, UART TTL 5 V (zob. [Uwagi sprzętowe](#uwagi-sprzętowe)) |
-| Karta | microSD, FAT32 |
-| Obudowa | do druku 3D: [`hardware/obudowa`](hardware/obudowa/README.md) |
+| Board | [LILYGO TTGO VGA32 v1.4 ("FabGL VGA32")](https://lilygo.cc/products/fabgl-vga32): ESP32 module with PSRAM, 4 MB flash, VGA (64 colours), 2× PS/2, microSD, USB (CH9102 converter). Schematic and documentation: [github.com/LilyGO/FabGL](https://github.com/LilyGO/FabGL). |
+| Monitor | any VGA monitor that accepts 640×480 @ 60 Hz |
+| Keyboard | PS/2 in the keyboard port, or USB through a passive adapter if the keyboard itself supports PS/2 (see below) |
+| Serial port | the PS/2 mouse port, 5 V TTL UART (see [Hardware notes](#hardware-notes)) |
+| Card | microSD, FAT32 |
+| Enclosure | 3D-printable: [`hardware/obudowa`](hardware/obudowa/README.md) |
 
-![Obudowa (render z OpenSCAD)](hardware/obudowa/zlozenie.png)
+![Enclosure (OpenSCAD render)](hardware/obudowa/zlozenie.png)
 
-### Sprawdzone klawiatury
+### Tested keyboards
 
-| Klawiatura | Podłączenie | Wynik |
+| Keyboard | Connection | Result |
 |---|---|---|
-| IBM (PS/2) | bezpośrednio | ✅ działa, lampki Caps/Num Lock też |
-| Esperanza (USB, starszy tani model) | przejściówka USB→PS/2 | ✅ działa |
-| HP (USB) | przejściówka USB→PS/2 | ❌ nie obsługuje PS/2, milczy (w logu „impulsy zegara 0”) |
+| IBM (PS/2) | direct | ✅ works, including Caps/Num Lock LEDs |
+| Esperanza (USB, older budget model) | USB→PS/2 adapter | ✅ works |
+| HP (USB) | USB→PS/2 adapter | ❌ no PS/2 support, stays silent (log shows "impulsy zegara 0", i.e. zero clock pulses) |
 
-Własną klawiaturę sprawdzisz w logu z konsoli USB: przez pierwsze 30 s po
-starcie terminal co 5 s wypisuje wiersz `PS/2: impulsy zegara …`. Zero
-impulsów po podłączeniu oznacza, że klawiatura nie mówi protokołem PS/2.
+To check your own keyboard, watch the USB console log: for the first 30 s
+after start-up the terminal prints a `PS/2: impulsy zegara …` line ("clock
+pulses") every 5 s. Zero pulses after plugging the keyboard in means it does
+not speak the PS/2 protocol.
 
-Zdjęcia sprzętu w działaniu (własne) można dodawać do `docs/zdjecia/`.
+Your own photos of the hardware can go in `docs/zdjecia/`.
 
-## Struktura
+## Layout
 
 ```text
 ESPTerm/
 ├── crates/
-│   ├── term-core/   emulator VT100/xterm, no_std + alloc, testowany na PC
-│   ├── session/     model sesji, walidacja, zapis TOML na karcie SD
-│   ├── vga/         sterownik VGA w trybie tekstowym (I2S + DMA) i font 8×16
-│   ├── ps2/         klawiatura PS/2: odbiór ramek, układy PL/US/DE
-│   ├── ui/          ekrany terminala: menu sesji, edytory sesji i ustawień
-│   └── ssh/         klient SSH (biblioteka sunset), testowany na PC z serwerem w pamięci
-├── firmware/        aplikacja dla ESP32 (esp-idf-svc, toolchain Xtensa)
-├── examples/sdcard/ przykładowa zawartość karty SD
-├── hardware/obudowa/ obudowa do druku 3D (OpenSCAD + STL)
-└── scripts/         generatory tabel (strony kodowe)
+│   ├── term-core/   VT100/xterm emulator, no_std + alloc, tested on a PC
+│   ├── session/     session model, validation, TOML storage on the SD card
+│   ├── vga/         text-mode VGA driver (I2S + DMA) and 8×16 font
+│   ├── ps2/         PS/2 keyboard: frame reception, PL/US/DE layouts
+│   ├── ui/          terminal screens: session menu, session and settings editors
+│   └── ssh/         SSH client (sunset library), tested on a PC against an in-memory server
+├── firmware/        ESP32 application (esp-idf-svc, Xtensa toolchain)
+├── examples/sdcard/ sample SD card contents
+├── hardware/obudowa/ 3D-printable enclosure (OpenSCAD + STL)
+└── scripts/         table generators (code pages, font)
 ```
 
-Kod niezależny od sprzętu leży w `crates/` i jest testowany na zwykłym PC.
-Firmware tylko łączy go ze sprzętem.
+Hardware-independent code lives in `crates/` and is tested on an ordinary PC.
+The firmware only connects it to the hardware.
 
-## Testy (na PC)
+## Tests (on a PC)
 
 ```bash
 cargo test
 ```
 
-Kod sprzętowy (rejestry I2S, przerwania) da się na PC tylko sprawdzić
-kompilatorem:
+Hardware code (I2S registers, interrupts) can only be checked by the compiler
+on a PC:
 
 ```bash
 cargo check -p vga -p ps2 --features vga/hw,ps2/hw
 ```
 
-Podgląd ekranu renderowany tą samą funkcją, której używa przerwanie VGA:
+Screen preview rendered with the same function the VGA interrupt uses:
 
 ```bash
-cargo run -p vga --example preview -- podglad.ppm
+cargo run -p vga --example preview -- preview.ppm
 ```
 
-![Podgląd ekranu](docs/podglad-ekranu.png)
+![Screen preview](docs/podglad-ekranu.png)
 
-## Budowanie firmware
+## Building the firmware
 
-Jednorazowo trzeba zainstalować toolchain Rust dla Xtensa i narzędzia:
+One-time setup of the Rust toolchain for Xtensa and the tools:
 
 ```bash
 cargo install espup ldproxy espflash
@@ -96,59 +102,59 @@ espup install
 . ~/export-esp.sh
 ```
 
-Budowanie i wgrywanie (pierwszy build pobiera ESP-IDF, co trwa kilkanaście minut):
+Build and flash (the first build downloads ESP-IDF, which takes a while):
 
 ```bash
 cd firmware && cargo run --release
 ```
 
-## Menu sesji
+## Session menu
 
-![Menu wyboru sesji](docs/menu.png)
+![Session menu](docs/menu.png)
 
-Po włączeniu terminal pokazuje listę sesji z karty SD i wbudowaną sesję
-UART 115200 8N1. Sterowanie: strzałki i Enter, cyfry 1–9 od razu uruchamiają
-sesję. **F12** w trakcie sesji wraca do menu. Jeśli sesja zakończy się
-błędem, menu pokazuje jego opis. Sesja wskazana w `autostart` uruchamia się
-po 5 s, chyba że wciśniesz dowolny klawisz.
+At start-up the terminal shows the sessions from the SD card plus a built-in
+UART 115200 8N1 session. Use the arrows and Enter; digits 1–9 start a session
+directly. **F12** during a session returns to the menu. If a session ends with
+an error, the menu shows its description. The session named in `autostart`
+starts after 5 s unless you press any key.
 
-### Edycja sesji i ustawień
+### Editing sessions and settings
 
-![Edytor sesji](docs/edytor.png)
+![Session editor](docs/edytor.png)
 
-W menu:
+In the menu:
 
-| Klawisz | Działanie |
+| Key | Action |
 |---|---|
-| **E** | edycja wybranej sesji (na sesji wbudowanej: nowa sesja na jej wzór) |
-| **N** | nowa sesja |
-| **D** / Delete | usunięcie sesji (z potwierdzeniem: **T**) |
-| **U** | ustawienia: układ klawiatury, autostart, nazwa w sieci, sieci Wi-Fi |
+| **E** | edit the selected session (on the built-in session: create a new session based on it) |
+| **N** | new session |
+| **D** / Delete | delete the session (confirm with **T**, Polish for "yes") |
+| **U** | settings: keyboard layout, autostart, network host name, Wi-Fi networks |
 
-W edytorze: **↑↓** wybór pola, **←→** zmiana wartości z listy (np. typowe
-prędkości UART, parzystość, kodowanie), **Enter** albo dowolny znak zaczyna
-wpisywanie wartości (np. niestandardowej prędkości), **Del** czyści pole,
-**F2** zapisuje, **Esc** wychodzi (przy zmianach pyta: **T** zapisz, **N**
-porzuć). Błędne wartości są odrzucane od razu, a przy zapisie kursor
-przeskakuje do pola z błędem. Zmiany trafiają na kartę SD; zapis układa plik
-od nowa, więc giną z niego ręcznie dopisane komentarze.
+In the editor: **↑↓** select a field, **←→** pick a value from the list (e.g.
+standard UART speeds, parity, encoding), **Enter** or any character starts
+typing a value (e.g. a non-standard speed), **Del** clears the field, **F2**
+saves, **Esc** leaves (with unsaved changes it asks: **T** save, **N**
+discard). Invalid values are rejected immediately, and on save the cursor jumps
+to the field with the error. Changes are written to the SD card; the file is
+rewritten from scratch, so hand-written comments in it are lost.
 
-Z konsoli USB (`espflash monitor`) też da się edytować: F2 to `ESC O Q`,
-większość terminali wysyła to same.
+Editing also works from the USB console (`espflash monitor`): F2 is `ESC O Q`,
+which most terminals send by themselves.
 
-## Karta SD
+## SD card
 
-Skopiuj katalog `examples/sdcard/vga32term` do katalogu głównego karty (FAT32).
-Każda sesja to osobny plik w `sessions/`:
+Copy the `examples/sdcard/vga32term` directory to the root of the card
+(FAT32). Each session is a separate file in `sessions/`:
 
 ```toml
 name = "Router Cisco (konsola)"
 
-[terminal]                    # wszystkie pola opcjonalne
-encoding = "utf8"             # albo { legacy = "cp852" } / "iso-8859-2" / "cp437" / "ascii"
+[terminal]                    # all fields optional
+encoding = "utf8"             # or { legacy = "cp852" } / "iso-8859-2" / "cp437" / "ascii"
 term_type = "xterm"
 local_echo = false
-implicit_cr = false           # odebrany LF działa jak CR+LF
+implicit_cr = false           # a received LF acts as CR+LF
 enter = "cr"                  # cr | cr-lf | lf
 backspace = "del"             # del | bs
 scrollback = 1000
@@ -162,115 +168,118 @@ stop_bits = "1"               # "1" | "1.5" | "2"
 flow = "none"                 # none | rts-cts | xon-xoff
 ```
 
-Pozostałe przykłady (SSH, Bluetooth, starsze kodowania) są w `examples/sdcard`.
+More examples (SSH, Bluetooth, legacy encodings) are in `examples/sdcard`.
 
-Sesja Bluetooth ma dwa tryby (`role`):
+A Bluetooth session has two modes (`role`):
 
-- `client`: terminal łączy się z urządzeniem o adresie `address`, np. z modułem
-  HC-05 wbudowanym w urządzenie; `pin` to PIN parowania (domyślnie `1234`);
-- `server`: terminal jest widoczny jako port szeregowy o nazwie `device_name`
-  i czeka, aż połączy się z nim telefon albo komputer.
+- `client`: the terminal connects to the device at `address`, e.g. an HC-05
+  module built into a device; `pin` is the pairing PIN (default `1234`);
+- `server`: the terminal is visible as a serial port named `device_name` and
+  waits for a phone or computer to connect.
 
-Pole `autostart` w `config.toml` (nazwa pliku sesji bez `.toml`) wybiera
-sesję uruchamianą automatycznie po 5 s od włączenia.
+The `autostart` field in `config.toml` (session file name without `.toml`)
+selects the session started automatically 5 s after power-on.
 
 ### SSH
 
 ```toml
-name = "Serwer domowy (SSH)"
+name = "Home server (SSH)"
 
 [transport]
 kind = "ssh"
-host = "192.168.1.10"         # adres IP albo nazwa (DNS)
+host = "192.168.1.10"         # IP address or name (DNS)
 port = 22
 user = "admin"
-auth = { method = "password" } # albo { method = "key", file = "id_ed25519" }
-keepalive_secs = 60           # 0 = bez podtrzymywania
-# host_key = "SHA256:..."     # zapisywany automatycznie przy pierwszym połączeniu
+auth = { method = "password" } # or { method = "key", file = "id_ed25519" }
+keepalive_secs = 60           # 0 = no keepalive
+# host_key = "SHA256:..."     # stored automatically on first connection
 ```
 
-Sieci Wi-Fi są w `config.toml` (próbowane po kolei; najpierw te, które widać):
+Wi-Fi networks are listed in `config.toml` (tried in order; visible ones
+first):
 
 ```toml
 [[wifi]]
-ssid = "MojaSiec"
-password = "haslo"
+ssid = "MyNetwork"
+password = "secret"
 ```
 
-- **Hasło** nie jest zapisywane na karcie: terminal pyta o nie przy każdym
-  połączeniu (gwiazdki na ekranie, Esc anuluje).
-- **Klucz**: plik w formacie OpenSSH w katalogu `vga32term/keys/` na karcie,
-  bez hasła (Ed25519, ECDSA P-256 albo RSA). Nowy klucz:
-  `ssh-keygen -t ed25519 -N "" -f id_ed25519`, potem `id_ed25519.pub` dopisz
-  do `~/.ssh/authorized_keys` na serwerze. Klucz z hasłem zdejmiesz poleceniem
-  `ssh-keygen -p -N "" -f plik`.
-- **Klucz serwera**: przy pierwszym połączeniu jego odcisk trafia do pola
-  `host_key` w pliku sesji (plik jest zapisywany od nowa, więc znikają z niego
-  komentarze). Jeśli później serwer przedstawi inny klucz, połączenie zostanie
-  przerwane; gdy zmiana jest zamierzona (np. reinstalacja serwera), usuń
-  `host_key` z pliku.
+- **Password**: never stored on the card; the terminal asks for it on every
+  connection (shown as asterisks, Esc cancels).
+- **Key**: an OpenSSH-format file in `vga32term/keys/` on the card, without a
+  passphrase (Ed25519, ECDSA P-256 or RSA). New key:
+  `ssh-keygen -t ed25519 -N "" -f id_ed25519`, then append `id_ed25519.pub`
+  to `~/.ssh/authorized_keys` on the server. Remove a passphrase with
+  `ssh-keygen -p -N "" -f file`.
+- **Host key**: on the first connection its fingerprint is saved to
+  `host_key` in the session file (the file is rewritten, so comments are lost).
+  If the server later presents a different key, the connection is refused;
+  if the change is intended (e.g. the server was reinstalled), remove
+  `host_key` from the file or clear it in the editor.
 
-## Stan i plan
+## Status and plan
 
-| Etap | Zakres | Stan |
+| Stage | Scope | Status |
 |---|---|---|
-| 0 | Emulator VT100/xterm, UTF-8 i strony kodowe, kodowanie klawiszy, format sesji, zapis na SD | ✅ gotowe i przetestowane na PC |
-| 0 | Szkielet firmware: montowanie SD, wybór sesji, UART, pętla sesji | ✅ działa na płytce |
-| 1 | Sterownik VGA (I2S + DMA, 640×480, tryb tekstowy 80×30) i font 8×16 z polskimi znakami | ✅ stabilny obraz na płytce |
-| 1 | Klawiatura PS/2 z układami PL (programisty), US, DE | ⚠️ czeka na test na płytce |
-| 2 | Menu wyboru sesji | ⚠️ napisane, czeka na test na płytce |
-| 2 | Edycja sesji i ustawień w menu | ⚠️ przetestowane na PC, czeka na test na płytce |
-| 3 | Wi-Fi i SSH (`sunset`): hasło, klucz, zapamiętywanie klucza serwera | ⚠️ klient przetestowany na PC, czeka na test na płytce |
+| 0 | VT100/xterm emulator, UTF-8 and code pages, key encoding, session format, SD storage | ✅ done and tested on a PC |
+| 0 | Firmware skeleton: SD mounting, session selection, UART, session loop | ✅ works on the board |
+| 1 | VGA driver (I2S + DMA, 640×480, 80×30 text mode) and 8×16 font with Polish characters | ✅ stable picture on the board |
+| 1 | PS/2 keyboard with PL (programmer's), US and DE layouts; Caps/Num Lock LEDs | ✅ works on the board (including Polish characters) |
+| 2 | Session menu, autostart | ✅ works on the board |
+| 2 | Editing sessions and settings in the menu | ⚠️ tested on a PC, awaiting a test on the board |
+| 3 | Wi-Fi and SSH (`sunset`): password, key, host key pinning | ✅ works on the board (password login) |
 | 3 | Telnet | ⏳ |
-| 4 | Bluetooth SPP: klient (np. HC-05) i serwer (telefon, PC) | ⚠️ napisane, czeka na test na płytce |
+| 4 | Bluetooth SPP: client (e.g. HC-05) and server (phone, PC) | ⚠️ written, awaiting a test on the board |
 
-Konsola USB (`espflash monitor`) działa równolegle z klawiaturą PS/2: wpisane
-w niej znaki też idą na łącze. Gdy sterownik VGA się nie uruchomi, zmienione
-wiersze ekranu są wypisywane w konsoli.
+The USB console (`espflash monitor`) works alongside the PS/2 keyboard:
+characters typed there also go to the link. If the VGA driver fails to start,
+changed screen lines are printed to the console instead.
 
-Skróty lokalne: **Shift+PgUp / Shift+PgDn** przewijają historię.
+Local shortcuts: **Shift+PgUp / Shift+PgDn** scroll the history.
 
-## Jak działa obraz
+## How the picture is generated
 
-Nie ma bufora ramki (640×480 bajtów nie zmieściłoby się w szybkim RAM).
-DMA wysyła przez I2S1 kolejne linie z pierścienia 16 linii, a przerwanie co
-8 linii rysuje następne 8 z bufora znaków 80×30. Zegar pikseli 25,175 MHz
-pochodzi z APLL. Bajt piksela to RGB222 + HSYNC + VSYNC, tak jak w FabGL dla
-tej płytki. Przerwanie działa na rdzeniu 1, a Wi-Fi, Bluetooth i klawiatura
-na rdzeniu 0.
+There is no frame buffer (640×480 bytes would not fit in fast RAM). DMA sends
+lines through I2S1 from a ring of 32 lines, and an interrupt every 8 lines
+renders further lines from the 80×30 character buffer ahead of time, so a
+single late interrupt does not corrupt the picture. The 25.175 MHz pixel clock
+comes from the APLL. Each pixel byte is RGB222 + HSYNC + VSYNC, as in FabGL for
+this board. The interrupt runs on core 1; Wi-Fi, Bluetooth and the keyboard
+run on core 0.
 
-Pamięć wewnętrzna: około 10 KB na bufor znaków, 10 KB na pierścień linii
-i 12 KB na deskryptory DMA. Font (714 znaków) zajmuje 11 KB flasha.
+Internal memory: about 10 KB for the character buffer, 20 KB for the line
+ring and 12 KB for DMA descriptors. The font (714 glyphs) takes 11 KB of flash.
 
-## Licencje
+## Licences
 
-Kod: MIT (plik `LICENSE`). Font „ESPTerm 8x16” w `crates/vga` to wycinek
-[Terminus Font](https://terminus-font.sourceforge.net/) (Copyright © 2020
-Dimitar Toshkov Zhekov) na licencji SIL Open Font License 1.1
+Code: MIT (`LICENSE` file). The "ESPTerm 8x16" font in `crates/vga` is a
+subset of [Terminus Font](https://terminus-font.sourceforge.net/) (Copyright ©
+2020 Dimitar Toshkov Zhekov) under the SIL Open Font License 1.1
 (`crates/vga/font/OFL.txt`). Generator: `scripts/gen_font.py`.
 
-## Uwagi sprzętowe
+## Hardware notes
 
-- Piny są w `firmware/src/board.rs`. Zewnętrzny port szeregowy to gniazdo
-  PS/2 myszy (mysz nie jest używana). Linie przechodzą przez konwertery
-  poziomów płytki, więc w gnieździe jest UART TTL 5 V:
+- Pins are defined in `firmware/src/board.rs`. The external serial port is the
+  PS/2 mouse port (no mouse is used). The lines go through the board's level
+  shifters, so the port carries a 5 V TTL UART:
 
-  | Pin mini-DIN 6 | Sygnał PS/2 | UART | GPIO |
+  | Mini-DIN 6 pin | PS/2 signal | UART | GPIO |
   |---|---|---|---|
-  | 1 | DATA | RX (wejście terminala) | 27 |
-  | 5 | CLK | TX (wyjście terminala) | 26 |
-  | 3 | GND | masa | – |
-  | 4 | +5 V | zasilanie przejściówki | – |
+  | 1 | DATA | RX (terminal input) | 27 |
+  | 5 | CLK | TX (terminal output) | 26 |
+  | 3 | GND | ground | – |
+  | 4 | +5 V | power for an adapter | – |
 
-  Do RS-232 wystarczy przejściówka z MAX232 zasilanym z pinu 4; do urządzeń
-  TTL 3,3 V trzeba dzielnika lub konwertera na linii TX. Wyjście TX to otwarty
-  dren z podciągnięciem 22 kΩ, więc powyżej 115200 Bd dodaj w przejściówce
-  podciągnięcie ok. 4,7 kΩ do 5 V.
-- Klawiatura USB działa przez pasywną przejściówkę na PS/2 tylko wtedy, gdy
-  sama obsługuje PS/2 (klawiatury „dwutrybowe”). Terminal wysyła jej przy
-  starcie polecenie RESET, na które wiele takich klawiatur czeka; w logu
-  widać wtedy „PS/2: klawiatura gotowa”. Lampki Caps/Num Lock są sterowane.
-- Bluetooth Classic i Wi-Fi dzielą jedno radio. Oba stosy startują dopiero
-  przy pierwszej sesji, która ich potrzebuje, i potem działają razem (ESP32
-  przełącza radio między nimi). Gdy zabraknie pamięci, zrestartuj płytkę przed
-  sesją SSH po sesji Bluetooth.
+  For RS-232 a MAX232 adapter powered from pin 4 is enough; 3.3 V TTL devices
+  need a divider or level shifter on the TX line. TX is open-drain with a
+  22 kΩ pull-up, so above 115200 baud add a ~4.7 kΩ pull-up to 5 V in the
+  adapter.
+- A USB keyboard works through a passive PS/2 adapter only if the keyboard
+  itself supports PS/2 ("dual-mode" keyboards). At start-up the terminal sends
+  it a RESET command, which many such keyboards wait for; the log then shows
+  "PS/2: klawiatura gotowa" ("keyboard ready"). Caps/Num Lock LEDs are
+  driven by the terminal.
+- Bluetooth Classic and Wi-Fi share one radio. Both stacks start only with the
+  first session that needs them and then run together (the ESP32 time-shares
+  the radio). If memory runs short, restart the board before an SSH session
+  that follows a Bluetooth session.
